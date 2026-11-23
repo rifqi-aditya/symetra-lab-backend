@@ -453,7 +453,9 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 	if req.BaseSellingPrice != nil && *req.BaseSellingPrice > 0 {
 		prod.SetPricing(prod.BaseHPP(), *req.BaseSellingPrice)
 		cb.BaseSellingPrice = *req.BaseSellingPrice
-		_ = h.productRepo.Update(c.Request().Context(), prod)
+		if err := h.productRepo.Update(c.Request().Context(), prod); err != nil {
+			return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to update variant price", err.Error()))
+		}
 	}
 
 	return c.JSON(http.StatusCreated, dto.Success(dto.ToProductResponse(prod, 0, cb)))
@@ -495,7 +497,9 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 	if req.BaseSellingPrice != nil && *req.BaseSellingPrice > 0 {
 		prod.SetPricing(prod.BaseHPP(), *req.BaseSellingPrice)
 		cb.BaseSellingPrice = *req.BaseSellingPrice
-		_ = h.productRepo.Update(c.Request().Context(), prod)
+		if err := h.productRepo.Update(c.Request().Context(), prod); err != nil {
+			return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to update variant price", err.Error()))
+		}
 	}
 
 	return c.JSON(http.StatusOK, dto.Success(dto.ToProductResponse(prod, 0, cb)))
