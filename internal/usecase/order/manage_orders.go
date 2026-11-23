@@ -116,12 +116,14 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 
 		var filamentCost, componentCost, packagingCost, energyCost, maintenanceCost, depreciationCost, totalCogs, netProfit float64
 		mapStatus := "UNMAPPED"
+		var productFound bool
 
 		// If product ID supplied, enrich snapshot from product details if needed
 		if item.ProductID != nil && *item.ProductID != uuid.Nil {
-			mapStatus = "MATCHED"
 			p, err := uc.productRepo.FindByID(ctx, userID, *item.ProductID)
 			if err == nil && p != nil {
+				productFound = true
+				mapStatus = "MATCHED"
 				if name == "" {
 					name = p.Name()
 				}
@@ -143,7 +145,9 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 
 				if uc.costCalc != nil {
 					costs := uc.costCalc.CalculateItemCosts(ctx, userID, p, price, costingCache)
-					filamentCost = costs.FilamentCost
+					// Gross filament cost includes the failure buffer (costs.FilamentCost + costs.EmergencyCost)
+					// so order.NewOrder can properly extract the buffer without leaking cash from the 8 pos kas accounts.
+					filamentCost = costs.FilamentCost + costs.EmergencyCost
 					componentCost = costs.ComponentCost
 					packagingCost = costs.PackagingCost
 					energyCost = costs.ElectricityCost
@@ -159,7 +163,7 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 			}
 		}
 
-		if item.ProductID != nil && *item.ProductID != uuid.Nil && uc.costCalc != nil {
+		if productFound && uc.costCalc != nil {
 			domainItems[i] = order.ReconstructOrderItemFull(
 				uuid.New(),
 				uuid.Nil,
@@ -184,10 +188,14 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 				time.Now(),
 			)
 		} else {
+			prodID := item.ProductID
+			if !productFound {
+				prodID = nil
+			}
 			domainItems[i] = order.ReconstructOrderItem(
 				uuid.New(),
 				uuid.Nil,
-				item.ProductID,
+				prodID,
 				name,
 				sku,
 				item.Quantity,

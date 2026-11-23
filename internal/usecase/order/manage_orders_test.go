@@ -2,6 +2,7 @@ package order_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -256,6 +257,52 @@ func TestCreateOrderGranularBreakdown(t *testing.T) {
 		}
 		if ord.FundNetProfit() <= 0 {
 			t.Errorf("expected ord.FundNetProfit() > 0, got %f", ord.FundNetProfit())
+		}
+
+		// Verify exact conservation of funds across 8 Pos Kas accounts
+		totalAllocated := ord.FundFilament() + ord.FundEmergency() + ord.FundElectricity() +
+			ord.FundMaintenance() + ord.FundDepreciation() + ord.FundComponent() +
+			ord.FundPackaging() + ord.FundNetProfit()
+		if math.Abs(totalAllocated-ord.GrossAmount()) > 0.05 {
+			t.Errorf("Cash leak: total allocated %f != gross amount %f", totalAllocated, ord.GrossAmount())
+		}
+	})
+
+	t.Run("non-existent productID falls back and remains unmapped", func(t *testing.T) {
+		unknownID := uuid.New()
+		input := orderUC.CreateOrderInput{
+			CustomerName: "Ghost Product Client",
+			Source:       "MANUAL",
+			Items: []orderUC.CreateOrderItemInput{
+				{
+					ProductID:    &unknownID,
+					ProductName:  "Unknown Widget",
+					Quantity:     1,
+					SellingPrice: 40000,
+					HPP:          15000,
+				},
+			},
+		}
+
+		ord, err := uc.Execute(ctx, userID, input)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ord == nil {
+			t.Fatal("expected order to be non-nil")
+		}
+
+		items := ord.Items()
+		if len(items) != 1 {
+			t.Fatalf("expected 1 item, got %d", len(items))
+		}
+		item := items[0]
+
+		if item.MappingStatus() != "UNMAPPED" {
+			t.Errorf("expected UNMAPPED, got %s", item.MappingStatus())
+		}
+		if item.EnergyCost() != 0.0 {
+			t.Errorf("expected energy cost 0, got %f", item.EnergyCost())
 		}
 	})
 
