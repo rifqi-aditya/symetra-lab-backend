@@ -220,6 +220,18 @@ func (r *ProductRepository) FindByID(ctx context.Context, userID, id uuid.UUID) 
 		First(&g).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Fallback: If id is a parent_product ID, return its first variant so legacy routes/queries don't 404
+			var fallbackG productGORM
+			errFallback := r.db.WithContext(ctx).
+				Preload("Parent.Category").
+				Preload("Components").
+				Preload("PackagingItems").
+				Where("parent_id = ?", id).
+				Order("created_at ASC").
+				First(&fallbackG).Error
+			if errFallback == nil {
+				return toProductEntity(&fallbackG), nil
+			}
 			return nil, product.ErrNotFound
 		}
 		return nil, err

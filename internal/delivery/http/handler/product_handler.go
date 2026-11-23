@@ -386,9 +386,14 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to retrieve parent product", err.Error()))
 	}
 
+	soldMap, _ := h.productRepo.GetTotalSoldMap(c.Request().Context(), userID)
+
+	parentTotalSold := 0
 	variants := make([]dto.ProductResponse, len(parent.Variants()))
 	for i, v := range parent.Variants() {
-		variants[i] = dto.ToProductResponse(v, 0, costing.ProductCostBreakdown{
+		sold := soldMap[v.ID()]
+		parentTotalSold += sold
+		variants[i] = dto.ToProductResponse(v, sold, costing.ProductCostBreakdown{
 			BaseHPP:          v.BaseHPP(),
 			BaseSellingPrice: v.BaseSellingPrice(),
 		})
@@ -400,14 +405,85 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 		Name:         parent.Name(),
 		CategoryID:   parent.CategoryID(),
 		CategoryName: parent.CategoryName(),
+		Description:  parent.Description(),
 		ThumbnailURL: parent.ThumbnailURL(),
 		DesignLink:   parent.DesignLink(),
+		TotalSold:    parentTotalSold,
 		CreatedAt:    parent.CreatedAt(),
 		UpdatedAt:    parent.UpdatedAt(),
 		Variants:     variants,
 	}
 
 	return c.JSON(http.StatusOK, dto.Success(detail))
+}
+
+func (h *ProductHandler) UpdateParentProduct(c echo.Context) error {
+	userID, err := getUserID(c)
+	if err != nil {
+		return c.JSON(http.StatusUnauthorized, dto.Fail("Unauthorized", err.Error()))
+	}
+
+	parentID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid parent product ID", err.Error()))
+	}
+
+	var req dto.UpdateParentProductRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid payload", err.Error()))
+	}
+
+	parent, err := h.productRepo.FindParentByID(c.Request().Context(), userID, parentID)
+	if err != nil {
+		if errors.Is(err, product.ErrNotFound) {
+			return c.JSON(http.StatusNotFound, dto.Fail("Parent product not found", err.Error()))
+		}
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to retrieve parent product", err.Error()))
+	}
+
+	name := parent.Name()
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		name = strings.TrimSpace(*req.Name)
+	}
+
+	parentSKU := parent.ParentSKU()
+	if req.ParentSKU != nil && strings.TrimSpace(*req.ParentSKU) != "" {
+		parentSKU = strings.TrimSpace(strings.ToUpper(*req.ParentSKU))
+	}
+
+	catID := parent.CategoryID()
+	if req.CategoryID != nil {
+		catID = req.CategoryID
+	}
+
+	desc := parent.Description()
+	if req.Description != nil {
+		desc = req.Description
+	}
+
+	thumb := parent.ThumbnailURL()
+	if req.ThumbnailURL != nil {
+		thumb = req.ThumbnailURL
+	}
+
+	dLink := parent.DesignLink()
+	if req.DesignLink != nil {
+		dLink = req.DesignLink
+	}
+
+	if err := parent.Update(name, parentSKU, catID, desc, thumb, dLink); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to update parent product", err.Error()))
+	}
+
+	if err := h.productRepo.UpdateParent(c.Request().Context(), parent); err != nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to save parent product updates", err.Error()))
+	}
+
+	return c.JSON(http.StatusOK, dto.Success(map[string]interface{}{
+		"id":         parent.ID(),
+		"name":       parent.Name(),
+		"parent_sku": parent.ParentSKU(),
+	}))
 }
 
 func (h *ProductHandler) CreateVariant(c echo.Context) error {

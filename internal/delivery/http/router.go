@@ -122,6 +122,7 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 		parentGroup := protected.Group("/parent-products")
 		parentGroup.GET("", cfg.ProductHandler.ListParentProducts)
 		parentGroup.GET("/:id", cfg.ProductHandler.GetParentProductByID)
+		parentGroup.PUT("/:id", cfg.ProductHandler.UpdateParentProduct)
 		parentGroup.POST("/:id/variants", cfg.ProductHandler.CreateVariant)
 
 		protected.PUT("/products/variants/:variant_id", cfg.ProductHandler.UpdateVariant)
