@@ -229,6 +229,16 @@ func (m *mockProductRepository) DeleteVariant(ctx context.Context, variantID, us
 	return nil
 }
 
+func (m *mockProductRepository) GetParentTotalSold(ctx context.Context, parentID uuid.UUID) (int, error) {
+	total := 0
+	for _, v := range m.variants {
+		if v.ParentID() == parentID {
+			total += v.TimesOrdered()
+		}
+	}
+	return total, nil
+}
+
 func TestParentProductAndVariants(t *testing.T) {
 	repo := newMockProductRepository()
 	userID := uuid.New()

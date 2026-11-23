@@ -387,16 +387,26 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 	}
 
 	soldMap, _ := h.productRepo.GetTotalSoldMap(c.Request().Context(), userID)
+	parentTotalSold, _ := h.productRepo.GetParentTotalSold(c.Request().Context(), id)
 
-	parentTotalSold := 0
 	variants := make([]dto.ProductResponse, len(parent.Variants()))
+	variantsSumSold := 0
 	for i, v := range parent.Variants() {
 		sold := soldMap[v.ID()]
-		parentTotalSold += sold
+		variantsSumSold += sold
 		variants[i] = dto.ToProductResponse(v, sold, costing.ProductCostBreakdown{
 			BaseHPP:          v.BaseHPP(),
 			BaseSellingPrice: v.BaseSellingPrice(),
 		})
+	}
+
+	// If parentTotalSold is higher than sum of variant sales (e.g. single variant or legacy order),
+	// and there is only 1 variant whose sold count is 0, attribute to that variant
+	if len(variants) == 1 && variants[0].TotalSold == 0 && parentTotalSold > 0 {
+		variants[0].TotalSold = parentTotalSold
+	}
+	if parentTotalSold < variantsSumSold {
+		parentTotalSold = variantsSumSold
 	}
 
 	detail := dto.ParentProductDetailResponse{
@@ -512,6 +522,24 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Validation failed", "default_print_time_hours must be greater than zero"))
 	}
 
+	comps := make([]productUC.ComponentInput, len(req.Components))
+	for i, comp := range req.Components {
+		comps[i] = productUC.ComponentInput{
+			ComponentID:   parseUUIDPtr(comp.ComponentID),
+			Quantity:      comp.Quantity,
+			MarkupPercent: comp.MarkupPercent,
+		}
+	}
+
+	packs := make([]productUC.PackagingItemInput, len(req.PackagingItems))
+	for i, pack := range req.PackagingItems {
+		pkgID, _ := uuid.Parse(pack.PackagingItemID)
+		packs[i] = productUC.PackagingItemInput{
+			PackagingItemID: pkgID,
+			QuantityUsed:    pack.QuantityUsed,
+		}
+	}
+
 	input := productUC.CreateProductInput{
 		ParentID:              &parentID,
 		VariantName:           req.VariantName,
@@ -519,6 +547,8 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 		DefaultWeightGrams:    req.DefaultWeightGrams,
 		DefaultPrintTimeHours: req.DefaultPrintTimeHours,
 		TargetMarginPercent:   req.TargetMarginPercent,
+		Components:            comps,
+		PackagingItems:        packs,
 	}
 
 	prod, cb, err := h.createUC.Execute(c.Request().Context(), userID, input)
@@ -553,6 +583,32 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid payload", err.Error()))
 	}
 
+	var comps *[]productUC.ComponentInput
+	if req.Components != nil {
+		cList := make([]productUC.ComponentInput, len(*req.Components))
+		for i, comp := range *req.Components {
+			cList[i] = productUC.ComponentInput{
+				ComponentID:   parseUUIDPtr(comp.ComponentID),
+				Quantity:      comp.Quantity,
+				MarkupPercent: comp.MarkupPercent,
+			}
+		}
+		comps = &cList
+	}
+
+	var packs *[]productUC.PackagingItemInput
+	if req.PackagingItems != nil {
+		pList := make([]productUC.PackagingItemInput, len(*req.PackagingItems))
+		for i, pack := range *req.PackagingItems {
+			pkgID, _ := uuid.Parse(pack.PackagingItemID)
+			pList[i] = productUC.PackagingItemInput{
+				PackagingItemID: pkgID,
+				QuantityUsed:    pack.QuantityUsed,
+			}
+		}
+		packs = &pList
+	}
+
 	input := productUC.UpdateProductInput{
 		ID:                    variantID,
 		VariantName:           req.VariantName,
@@ -560,6 +616,8 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 		DefaultWeightGrams:    req.DefaultWeightGrams,
 		DefaultPrintTimeHours: req.DefaultPrintTimeHours,
 		TargetMarginPercent:   req.TargetMarginPercent,
+		Components:            comps,
+		PackagingItems:        packs,
 	}
 
 	prod, cb, err := h.updateUC.Execute(c.Request().Context(), userID, input)

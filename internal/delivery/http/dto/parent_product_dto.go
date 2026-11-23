@@ -47,19 +47,23 @@ type UpdateParentProductRequest struct {
 }
 
 type CreateVariantRequest struct {
-	VariantName           string   `json:"variant_name"`
-	SKU                   *string  `json:"sku,omitempty"`
-	DefaultWeightGrams    float64  `json:"default_weight_grams"`
-	DefaultPrintTimeHours float64  `json:"default_print_time_hours"`
-	TargetMarginPercent   int      `json:"target_margin_percent,omitempty"`
-	BaseSellingPrice      *float64 `json:"base_selling_price,omitempty"`
+	VariantName           string                  `json:"variant_name"`
+	SKU                   *string                 `json:"sku,omitempty"`
+	DefaultWeightGrams    float64                 `json:"default_weight_grams"`
+	DefaultPrintTimeHours float64                 `json:"default_print_time_hours"`
+	TargetMarginPercent   int                     `json:"target_margin_percent,omitempty"`
+	BaseSellingPrice      *float64                `json:"base_selling_price,omitempty"`
+	Components            []ProductComponentInput `json:"components,omitempty"`
+	PackagingItems        []ProductPackagingInput `json:"packaging_items,omitempty"`
 }
 
 type UpdateVariantRequest struct {
-	VariantName           *string  `json:"variant_name,omitempty"`
-	SKU                   *string  `json:"sku,omitempty"`
-	DefaultWeightGrams    *float64 `json:"default_weight_grams,omitempty"`
-	DefaultPrintTimeHours *float64 `json:"default_print_time_hours,omitempty"`
-	TargetMarginPercent   *int     `json:"target_margin_percent,omitempty"`
-	BaseSellingPrice      *float64 `json:"base_selling_price,omitempty"`
+	VariantName           *string                  `json:"variant_name,omitempty"`
+	SKU                   *string                  `json:"sku,omitempty"`
+	DefaultWeightGrams    *float64                 `json:"default_weight_grams,omitempty"`
+	DefaultPrintTimeHours *float64                 `json:"default_print_time_hours,omitempty"`
+	TargetMarginPercent   *int                     `json:"target_margin_percent,omitempty"`
+	BaseSellingPrice      *float64                 `json:"base_selling_price,omitempty"`
+	Components            *[]ProductComponentInput `json:"components,omitempty"`
+	PackagingItems        *[]ProductPackagingInput `json:"packaging_items,omitempty"`
 }

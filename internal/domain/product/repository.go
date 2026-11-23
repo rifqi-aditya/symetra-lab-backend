@@ -30,6 +30,7 @@ type Repository interface {
 	FindParentSummaries(ctx context.Context, userID uuid.UUID) ([]*ParentProductSummary, error)
 	FindParentDetailByID(ctx context.Context, id, userID uuid.UUID) (*ParentProduct, error)
 	DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error
+	GetParentTotalSold(ctx context.Context, parentID uuid.UUID) (int, error)
 }
 
 // Filter defines query parameters for searching products.

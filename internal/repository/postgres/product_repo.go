@@ -619,6 +619,22 @@ func (r *ProductRepository) GetSoldQtyByID(ctx context.Context, userID, productI
 	return m[productID], nil
 }
 
+func (r *ProductRepository) GetParentTotalSold(ctx context.Context, parentID uuid.UUID) (int, error) {
+	var totalSold int
+	query := `
+		SELECT COALESCE(SUM(oi.quantity), 0)::integer
+		FROM order_items oi
+		JOIN orders o ON o.id = oi.order_id
+		LEFT JOIN products p ON p.id = oi.product_id
+		WHERE (p.parent_id = ? OR oi.product_id = ?)
+		  AND o.status NOT IN ('CANCELLED', 'UNPAID')
+	`
+	if err := r.db.WithContext(ctx).Raw(query, parentID, parentID).Scan(&totalSold).Error; err != nil {
+		return 0, err
+	}
+	return totalSold, nil
+}
+
 type parentSummaryRow struct {
 	ID           uuid.UUID  `gorm:"column:id"`
 	ParentSKU    string     `gorm:"column:parent_sku"`

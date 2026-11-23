@@ -118,6 +118,7 @@ func (m *mockProductRepo) FindParentDetailByID(ctx context.Context, id, userID u
 	return nil, nil
 }
 func (m *mockProductRepo) DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error { return nil }
+func (m *mockProductRepo) GetParentTotalSold(ctx context.Context, parentID uuid.UUID) (int, error) { return 0, nil }
 
 type mockLedgerSync struct{}
 
