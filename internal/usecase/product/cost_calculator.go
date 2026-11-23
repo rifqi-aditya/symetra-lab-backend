@@ -244,6 +244,19 @@ func (cc *CostCalculator) CalculateProductCosts(
 	}
 }
 
+func (cc *CostCalculator) CalculateItemCosts(
+	ctx context.Context,
+	userID uuid.UUID,
+	p *product.Product,
+	sellingPrice float64,
+	cache *CostingContext,
+) ItemCostBreakdown {
+	if cache == nil && cc != nil {
+		cache = cc.LoadContext(ctx, userID)
+	}
+	return cc.CalculateProductCosts(p, 1, sellingPrice, cache)
+}
+
 func (cc *CostCalculator) ComputeCost(
 	ctx context.Context,
 	userID uuid.UUID,

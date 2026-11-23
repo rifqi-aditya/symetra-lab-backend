@@ -8,11 +8,24 @@ import (
 
 	"symetra-lab-backend-v2/internal/domain/order"
 	"symetra-lab-backend-v2/internal/domain/product"
+	productUC "symetra-lab-backend-v2/internal/usecase/product"
 )
 
 // LedgerSynchronizer defines the interface needed to keep the 8-bucket cash accounts in sync.
 type LedgerSynchronizer interface {
 	SyncRunningBalances(ctx context.Context) error
+}
+
+// ItemCostCalculator defines the interface to compute item cost breakdowns for order items.
+type ItemCostCalculator interface {
+	CalculateItemCosts(
+		ctx context.Context,
+		userID uuid.UUID,
+		p *product.Product,
+		sellingPrice float64,
+		cache *productUC.CostingContext,
+	) productUC.ItemCostBreakdown
+	LoadContext(ctx context.Context, userID uuid.UUID) *productUC.CostingContext
 }
 
 type ListOrdersUseCase struct {
@@ -68,18 +81,30 @@ type CreateOrderUseCase struct {
 	orderRepo   order.Repository
 	productRepo product.Repository
 	syncLedger  LedgerSynchronizer
+	costCalc    ItemCostCalculator
 }
 
-func NewCreateOrderUseCase(orderRepo order.Repository, productRepo product.Repository, syncLedger LedgerSynchronizer) *CreateOrderUseCase {
+func NewCreateOrderUseCase(
+	orderRepo order.Repository,
+	productRepo product.Repository,
+	syncLedger LedgerSynchronizer,
+	costCalc ItemCostCalculator,
+) *CreateOrderUseCase {
 	return &CreateOrderUseCase{
 		orderRepo:   orderRepo,
 		productRepo: productRepo,
 		syncLedger:  syncLedger,
+		costCalc:    costCalc,
 	}
 }
 
 func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, input CreateOrderInput) (*order.Order, error) {
 	domainItems := make([]order.OrderItem, len(input.Items))
+
+	var costingCache *productUC.CostingContext
+	if uc.costCalc != nil {
+		costingCache = uc.costCalc.LoadContext(ctx, userID)
+	}
 
 	for i, item := range input.Items {
 		name := item.ProductName
@@ -89,8 +114,12 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 		weight := item.WeightGrams
 		printTime := item.PrintTimeHours
 
+		var filamentCost, componentCost, packagingCost, energyCost, maintenanceCost, depreciationCost, totalCogs, netProfit float64
+		mapStatus := "UNMAPPED"
+
 		// If product ID supplied, enrich snapshot from product details if needed
 		if item.ProductID != nil && *item.ProductID != uuid.Nil {
+			mapStatus = "MATCHED"
 			p, err := uc.productRepo.FindByID(ctx, userID, *item.ProductID)
 			if err == nil && p != nil {
 				if name == "" {
@@ -111,23 +140,65 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 				if printTime <= 0 {
 					printTime = p.DefaultPrintTimeHours()
 				}
+
+				if uc.costCalc != nil {
+					costs := uc.costCalc.CalculateItemCosts(ctx, userID, p, price, costingCache)
+					filamentCost = costs.FilamentCost
+					componentCost = costs.ComponentCost
+					packagingCost = costs.PackagingCost
+					energyCost = costs.ElectricityCost
+					maintenanceCost = costs.MaintenanceCost
+					depreciationCost = costs.DepreciationCost
+					totalCogs = costs.TotalCOGS
+					netProfit = costs.NetProfit
+
+					if item.HPP <= 0 && totalCogs > 0 {
+						hpp = totalCogs
+					}
+				}
 			}
 		}
 
-		domainItems[i] = order.ReconstructOrderItem(
-			uuid.New(),
-			uuid.Nil,
-			item.ProductID,
-			name,
-			sku,
-			item.Quantity,
-			price,
-			hpp,
-			weight,
-			printTime,
-			0, 0, 0, 0,
-			time.Now(),
-		)
+		if item.ProductID != nil && *item.ProductID != uuid.Nil && uc.costCalc != nil {
+			domainItems[i] = order.ReconstructOrderItemFull(
+				uuid.New(),
+				uuid.Nil,
+				item.ProductID,
+				name,
+				sku,
+				item.Quantity,
+				price,
+				hpp,
+				weight,
+				printTime,
+				filamentCost,
+				componentCost,
+				packagingCost,
+				energyCost,
+				maintenanceCost,
+				depreciationCost,
+				totalCogs,
+				netProfit,
+				0, 0,
+				mapStatus,
+				time.Now(),
+			)
+		} else {
+			domainItems[i] = order.ReconstructOrderItem(
+				uuid.New(),
+				uuid.Nil,
+				item.ProductID,
+				name,
+				sku,
+				item.Quantity,
+				price,
+				hpp,
+				weight,
+				printTime,
+				0, 0, 0, 0,
+				time.Now(),
+			)
+		}
 	}
 
 	ord, err := order.NewOrder(

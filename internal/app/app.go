@@ -14,6 +14,7 @@ import (
 	deliveryHTTP "symetra-lab-backend-v2/internal/delivery/http"
 	"symetra-lab-backend-v2/internal/delivery/http/handler"
 	postgresRepo "symetra-lab-backend-v2/internal/repository/postgres"
+	productUC "symetra-lab-backend-v2/internal/usecase/product"
 	shopeeUC "symetra-lab-backend-v2/internal/usecase/shopee"
 )
 
@@ -43,7 +44,15 @@ func InitEchoApp() (*echo.Echo, *config.Config, error) {
 
 	productMod := wireProductModule(db, cfg)
 	financeMod := wireFinanceModule(db, orderRepo)
-	orderMod := wireOrderModule(orderRepo, productMod.ProductRepo, financeMod.FinanceRepo)
+
+	costCalculator := productUC.NewCostCalculator(
+		productMod.ShopConfigRepo,
+		productMod.MachineRepo,
+		productMod.ComponentRepo,
+		productMod.PackagingRepo,
+	)
+
+	orderMod := wireOrderModule(orderRepo, productMod.ProductRepo, financeMod.FinanceRepo, costCalculator)
 	marketplaceMod := wireMarketplaceModule(db, cfg, productMod, financeMod.FinanceRepo)
 
 	authHandler := handler.NewAuthHandler(cfg)
