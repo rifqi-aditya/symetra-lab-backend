@@ -117,6 +117,15 @@ func (m *mockProductRepo) DeleteParent(ctx context.Context, userID, id uuid.UUID
 func (m *mockProductRepo) FindVariantsByParentID(ctx context.Context, parentID uuid.UUID) ([]*product.Product, error) {
 	return nil, nil
 }
+func (m *mockProductRepo) FindParentSummaries(ctx context.Context, userID uuid.UUID) ([]*product.ParentProductSummary, error) {
+	return nil, nil
+}
+func (m *mockProductRepo) FindParentDetailByID(ctx context.Context, id, userID uuid.UUID) (*product.ParentProduct, error) {
+	return nil, nil
+}
+func (m *mockProductRepo) DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error {
+	return nil
+}
 
 type mockLedgerSync struct {
 	syncCalls int

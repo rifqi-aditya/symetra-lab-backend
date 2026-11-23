@@ -67,6 +67,23 @@ func (pi *ProductPackagingItem) PackagingItemID() uuid.UUID { return pi.packagin
 func (pi *ProductPackagingItem) QuantityUsed() float64      { return pi.quantityUsed }
 func (pi *ProductPackagingItem) CreatedAt() time.Time       { return pi.createdAt }
 
+// ParentProductSummary represents an aggregated view of a parent product and its variants.
+type ParentProductSummary struct {
+	ID           uuid.UUID
+	ParentSKU    string
+	Name         string
+	CategoryID   *uuid.UUID
+	CategoryName string
+	ThumbnailURL *string
+	DesignLink   *string
+	VariantCount int
+	MinPrice     float64
+	MaxPrice     float64
+	TotalSold    int
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 // ParentProduct represents the master catalog / etalase listing (3D design master).
 type ParentProduct struct {
 	id           uuid.UUID

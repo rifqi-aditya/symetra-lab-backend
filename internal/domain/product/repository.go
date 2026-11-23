@@ -26,6 +26,10 @@ type Repository interface {
 	UpdateParent(ctx context.Context, pp *ParentProduct) error
 	DeleteParent(ctx context.Context, userID, id uuid.UUID) error
 	FindVariantsByParentID(ctx context.Context, parentID uuid.UUID) ([]*Product, error)
+
+	FindParentSummaries(ctx context.Context, userID uuid.UUID) ([]*ParentProductSummary, error)
+	FindParentDetailByID(ctx context.Context, id, userID uuid.UUID) (*ParentProduct, error)
+	DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error
 }
 
 // Filter defines query parameters for searching products.

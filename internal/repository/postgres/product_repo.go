@@ -606,3 +606,122 @@ func (r *ProductRepository) GetSoldQtyByID(ctx context.Context, userID, productI
 	}
 	return m[productID], nil
 }
+
+type parentSummaryRow struct {
+	ID           uuid.UUID  `gorm:"column:id"`
+	ParentSKU    string     `gorm:"column:parent_sku"`
+	Name         string     `gorm:"column:name"`
+	CategoryID   *uuid.UUID `gorm:"column:category_id"`
+	CategoryName string     `gorm:"column:category_name"`
+	ThumbnailURL *string    `gorm:"column:thumbnail_url"`
+	DesignLink   *string    `gorm:"column:design_link"`
+	VariantCount int        `gorm:"column:variant_count"`
+	MinPrice     float64    `gorm:"column:min_price"`
+	MaxPrice     float64    `gorm:"column:max_price"`
+	TotalSold    int        `gorm:"column:total_sold"`
+	CreatedAt    time.Time  `gorm:"column:created_at"`
+	UpdatedAt    time.Time  `gorm:"column:updated_at"`
+}
+
+func (r *ProductRepository) FindParentSummaries(ctx context.Context, userID uuid.UUID) ([]*product.ParentProductSummary, error) {
+	query := `
+		SELECT
+			pp.id,
+			pp.parent_sku,
+			pp.name,
+			pp.category_id,
+			COALESCE(c.name, '') as category_name,
+			pp.thumbnail_url,
+			pp.design_link,
+			COALESCE(agg.variant_count, 0) as variant_count,
+			COALESCE(agg.min_price, 0) as min_price,
+			COALESCE(agg.max_price, 0) as max_price,
+			COALESCE(sold.total_sold, 0) as total_sold,
+			pp.created_at,
+			pp.updated_at
+		FROM parent_products pp
+		LEFT JOIN product_categories c ON c.id = pp.category_id
+		LEFT JOIN (
+			SELECT
+				parent_id,
+				COUNT(id) as variant_count,
+				MIN(base_selling_price) as min_price,
+				MAX(base_selling_price) as max_price
+			FROM products
+			GROUP BY parent_id
+		) agg ON agg.parent_id = pp.id
+		LEFT JOIN (
+			SELECT
+				p2.parent_id,
+				COALESCE(SUM(oi.quantity), 0)::integer as total_sold
+			FROM order_items oi
+			JOIN orders o ON o.id = oi.order_id
+			JOIN products p2 ON p2.id = oi.product_id
+			WHERE o.status NOT IN ('CANCELLED', 'UNPAID')
+			GROUP BY p2.parent_id
+		) sold ON sold.parent_id = pp.id
+		WHERE pp.user_id = ?
+		ORDER BY pp.created_at DESC
+	`
+	var rows []parentSummaryRow
+	if err := r.db.WithContext(ctx).Raw(query, userID).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+
+	summaries := make([]*product.ParentProductSummary, len(rows))
+	for i, row := range rows {
+		summaries[i] = &product.ParentProductSummary{
+			ID:           row.ID,
+			ParentSKU:    row.ParentSKU,
+			Name:         row.Name,
+			CategoryID:   row.CategoryID,
+			CategoryName: row.CategoryName,
+			ThumbnailURL: row.ThumbnailURL,
+			DesignLink:   row.DesignLink,
+			VariantCount: row.VariantCount,
+			MinPrice:     row.MinPrice,
+			MaxPrice:     row.MaxPrice,
+			TotalSold:    row.TotalSold,
+			CreatedAt:    row.CreatedAt,
+			UpdatedAt:    row.UpdatedAt,
+		}
+	}
+	return summaries, nil
+}
+
+func (r *ProductRepository) FindParentDetailByID(ctx context.Context, id, userID uuid.UUID) (*product.ParentProduct, error) {
+	return r.FindParentByID(ctx, userID, id)
+}
+
+func (r *ProductRepository) DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error {
+	var prod productGORM
+	err := r.db.WithContext(ctx).
+		Joins("JOIN parent_products ON parent_products.id = products.parent_id").
+		Where("products.id = ? AND parent_products.user_id = ?", variantID, userID).
+		First(&prod).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return product.ErrNotFound
+		}
+		return err
+	}
+
+	var count int64
+	if err := r.db.WithContext(ctx).Table("order_items").Where("product_id = ?", variantID).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return product.ErrCannotDeleteOrderedProduct
+	}
+
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("product_id = ?", variantID).Delete(&productComponentGORM{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("product_id = ?", variantID).Delete(&productPackagingItemGORM{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", variantID).Delete(&productGORM{}).Error
+	})
+}
+
