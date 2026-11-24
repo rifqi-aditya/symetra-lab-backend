@@ -165,8 +165,7 @@ func (r *ProductRepository) FindAll(ctx context.Context, userID uuid.UUID, filte
 		Joins("JOIN parent_products ON parent_products.id = products.parent_id").
 		Preload("Parent.Category").
 		Preload("Components").
-		Preload("PackagingItems").
-		Where("parent_products.user_id = ?", userID)
+		Preload("PackagingItems")
 
 	if filter.Search != "" {
 		s := "%" + strings.TrimSpace(filter.Search) + "%"
@@ -263,7 +262,7 @@ func (r *ProductRepository) FindAllWithoutSKU(ctx context.Context, userID uuid.U
 		Preload("Components").
 		Preload("PackagingItems").
 		Joins("JOIN parent_products ON parent_products.id = products.parent_id").
-		Where("parent_products.user_id = ? AND (products.sku IS NULL OR products.sku = '')", userID).
+		Where("products.sku IS NULL OR products.sku = ''").
 		Find(&gormProducts).Error
 	if err != nil {
 		return nil, err
@@ -417,8 +416,7 @@ func (r *ProductRepository) FindAllParents(ctx context.Context, userID uuid.UUID
 	query := r.db.WithContext(ctx).Model(&parentProductGORM{}).
 		Preload("Category").
 		Preload("Variants.Components").
-		Preload("Variants.PackagingItems").
-		Where("user_id = ?", userID)
+		Preload("Variants.PackagingItems")
 
 	if filter.Search != "" {
 		s := "%" + strings.TrimSpace(filter.Search) + "%"
@@ -468,7 +466,7 @@ func (r *ProductRepository) FindParentByID(ctx context.Context, userID, id uuid.
 		Preload("Category").
 		Preload("Variants.Components").
 		Preload("Variants.PackagingItems").
-		Where("id = ? AND user_id = ?", id, userID).
+		Where("id = ?", id).
 		First(&g).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -485,7 +483,7 @@ func (r *ProductRepository) FindParentBySKU(ctx context.Context, userID uuid.UUI
 		Preload("Category").
 		Preload("Variants.Components").
 		Preload("Variants.PackagingItems").
-		Where("UPPER(TRIM(parent_sku)) = UPPER(TRIM(?)) AND user_id = ?", parentSKU, userID).
+		Where("UPPER(TRIM(parent_sku)) = UPPER(TRIM(?))", parentSKU).
 		First(&g).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -523,7 +521,7 @@ func (r *ProductRepository) UpdateParent(ctx context.Context, pp *product.Parent
 		"updated_at":    pp.UpdatedAt(),
 	}
 	return r.db.WithContext(ctx).Model(&parentProductGORM{}).
-		Where("id = ? AND user_id = ?", pp.ID(), pp.UserID()).
+		Where("id = ?", pp.ID()).
 		Updates(updates).Error
 }
 

@@ -53,16 +53,21 @@ func getUserID(c echo.Context) (uuid.UUID, error) {
 			return id, nil
 		}
 		if s, ok := ctxVal.(string); ok && s != "" {
-			return uuid.Parse(s)
+			if parsed, err := uuid.Parse(s); err == nil && parsed != uuid.Nil {
+				return parsed, nil
+			}
 		}
 	}
 
 	val := c.Request().Header.Get("X-User-ID")
 	if val != "" {
-		return uuid.Parse(val)
+		if parsed, err := uuid.Parse(val); err == nil && parsed != uuid.Nil {
+			return parsed, nil
+		}
 	}
 
-	return uuid.Nil, errors.New("user_id not found")
+	// Fallback to default workshop user if not provided in single-tenant app
+	return uuid.MustParse("00000000-0000-0000-0000-000000000001"), nil
 }
 
 func (h *ProductHandler) List(c echo.Context) error {
