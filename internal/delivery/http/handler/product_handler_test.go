@@ -461,3 +461,117 @@ func TestParentProductAndVariants(t *testing.T) {
 		}
 	})
 }
+
+func TestCreateParentProduct(t *testing.T) {
+	repo := newMockProductRepository()
+	userID := uuid.New()
+
+	listUC := productUC.NewListProductsUseCase(repo)
+	getUC := productUC.NewGetProductUseCase(repo, nil, nil, nil, nil)
+	createUC := productUC.NewCreateProductUseCase(repo, nil, nil, nil, nil, nil)
+	updateUC := productUC.NewUpdateProductUseCase(repo, nil, nil, nil, nil, nil)
+	deleteUC := productUC.NewDeleteProductUseCase(repo)
+	autoGenUC := productUC.NewAutoGenerateSKUsUseCase(repo)
+
+	h := handler.NewProductHandler(listUC, getUC, createUC, updateUC, deleteUC, autoGenUC, repo)
+
+	e := echo.New()
+	routerCfg := appHttp.RouterConfig{
+		ProductHandler: h,
+	}
+	appHttp.SetupRouter(e, routerCfg)
+
+	t.Run("POST /api/v1/parent-products should create master parent product with explicit SKU", func(t *testing.T) {
+		catID := uuid.New()
+		parentSKU := "PAR-DRAGON-01"
+		desc := "A fearsome desk dragon"
+		thumb := "https://example.com/thumb.jpg"
+		link := "https://makerworld.com/models/123"
+
+		payload := dto.CreateParentProductRequest{
+			Name:         "Articulated Dragon",
+			ParentSKU:    &parentSKU,
+			CategoryID:   &catID,
+			Description:  &desc,
+			ThumbnailURL: &thumb,
+			DesignLink:   &link,
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/parent-products", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-User-ID", userID.String())
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected status 201, got %d (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var resp struct {
+			Success bool                   `json:"success"`
+			Data    map[string]interface{} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to parse json response: %v", err)
+		}
+
+		if resp.Data["name"] != "Articulated Dragon" {
+			t.Errorf("expected name 'Articulated Dragon', got '%v'", resp.Data["name"])
+		}
+		if resp.Data["parent_sku"] != "PAR-DRAGON-01" {
+			t.Errorf("expected parent_sku 'PAR-DRAGON-01', got '%v'", resp.Data["parent_sku"])
+		}
+		if resp.Data["id"] == nil || resp.Data["id"] == "" {
+			t.Errorf("expected id in response data, got nil/empty")
+		}
+	})
+
+	t.Run("POST /api/v1/parent-products should auto-generate parent_sku if omitted", func(t *testing.T) {
+		payload := dto.CreateParentProductRequest{
+			Name: "Auto SKU Product",
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/parent-products", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-User-ID", userID.String())
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("expected status 201, got %d (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var resp struct {
+			Success bool                   `json:"success"`
+			Data    map[string]interface{} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to parse json response: %v", err)
+		}
+
+		sku, ok := resp.Data["parent_sku"].(string)
+		if !ok || sku == "" {
+			t.Fatalf("expected non-empty parent_sku, got %v", resp.Data["parent_sku"])
+		}
+	})
+
+	t.Run("POST /api/v1/parent-products should return 400 when name is empty", func(t *testing.T) {
+		payload := dto.CreateParentProductRequest{
+			Name: "   ",
+		}
+		body, _ := json.Marshal(payload)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/parent-products", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-User-ID", userID.String())
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected status 400 for empty name, got %d", rec.Code)
+		}
+	})
+}
+

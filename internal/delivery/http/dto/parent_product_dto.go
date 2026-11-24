@@ -37,6 +37,16 @@ type ParentProductDetailResponse struct {
 	Variants     []ProductResponse `json:"variants"`
 }
 
+type CreateParentProductRequest struct {
+	Name         string     `json:"name"`
+	ParentSKU    *string    `json:"parent_sku,omitempty"`
+	CategoryID   *uuid.UUID `json:"category_id,omitempty"`
+	Category     string     `json:"category,omitempty"`
+	Description  *string    `json:"description,omitempty"`
+	ThumbnailURL *string    `json:"thumbnail_url,omitempty"`
+	DesignLink   *string    `json:"design_link,omitempty"`
+}
+
 type UpdateParentProductRequest struct {
 	Name         *string    `json:"name,omitempty"`
 	ParentSKU    *string    `json:"parent_sku,omitempty"`

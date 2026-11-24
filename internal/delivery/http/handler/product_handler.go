@@ -432,6 +432,56 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 	return c.JSON(http.StatusOK, dto.Success(detail))
 }
 
+func (h *ProductHandler) CreateParentProduct(c echo.Context) error {
+	userID, err := getUserID(c)
+	if err != nil {
+		return c.JSON(http.StatusUnauthorized, dto.Fail("Unauthorized", err.Error()))
+	}
+
+	var req dto.CreateParentProductRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid payload", err.Error()))
+	}
+
+	cleanName := strings.TrimSpace(req.Name)
+	if cleanName == "" {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Validation failed", "name is required"))
+	}
+
+	pSKU := ""
+	if req.ParentSKU != nil && strings.TrimSpace(*req.ParentSKU) != "" {
+		pSKU = strings.TrimSpace(strings.ToUpper(*req.ParentSKU))
+	}
+
+	var catID *uuid.UUID = req.CategoryID
+	if catID != nil && *catID == uuid.Nil {
+		catID = nil
+	}
+
+	newParent, err := product.NewParentProduct(
+		userID,
+		cleanName,
+		pSKU,
+		catID,
+		req.Description,
+		req.ThumbnailURL,
+		req.DesignLink,
+	)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to create parent product", err.Error()))
+	}
+
+	if err := h.productRepo.CreateParent(c.Request().Context(), newParent); err != nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to save parent product", err.Error()))
+	}
+
+	return c.JSON(http.StatusCreated, dto.Success(map[string]interface{}{
+		"id":         newParent.ID(),
+		"name":       newParent.Name(),
+		"parent_sku": newParent.ParentSKU(),
+	}))
+}
+
 func (h *ProductHandler) UpdateParentProduct(c echo.Context) error {
 	userID, err := getUserID(c)
 	if err != nil {
