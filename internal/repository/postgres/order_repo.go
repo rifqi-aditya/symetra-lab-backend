@@ -262,7 +262,6 @@ func (r *OrderRepository) FindAll(ctx context.Context, userID uuid.UUID) ([]*ord
 		Preload("Items.Product.Parent").
 		Preload("MarketplaceDetails").
 		Preload("Allocations").
-		Where("user_id = ?", userID).
 		Order("created_at DESC").
 		Find(&gormOrders).Error
 	if err != nil {
@@ -282,7 +281,7 @@ func (r *OrderRepository) FindByID(ctx context.Context, userID, id uuid.UUID) (*
 		Preload("Items.Product.Parent").
 		Preload("MarketplaceDetails").
 		Preload("Allocations").
-		Where("id = ? AND user_id = ?", id, userID).
+		Where("id = ?", id).
 		First(&g).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -299,7 +298,7 @@ func (r *OrderRepository) FindByOrderNumber(ctx context.Context, userID uuid.UUI
 		Preload("Items.Product.Parent").
 		Preload("MarketplaceDetails").
 		Preload("Allocations").
-		Where("(order_number = ? OR id IN (SELECT order_id FROM order_marketplace_details WHERE order_sn = ?)) AND user_id = ?", orderNumber, orderNumber, userID).
+		Where("order_number = ? OR id IN (SELECT order_id FROM order_marketplace_details WHERE order_sn = ?)", orderNumber, orderNumber).
 		First(&g).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -346,9 +345,13 @@ func upsertOrderAllocations(tx *gorm.DB, orderID uuid.UUID, createdAt time.Time,
 
 func (r *OrderRepository) Create(ctx context.Context, o *order.Order) error {
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		uID := o.UserID()
+		if uID == uuid.Nil {
+			uID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+		}
 		g := orderGORM{
 			ID:               o.ID(),
-			UserID:           o.UserID(),
+			UserID:           uID,
 			OrderNumber:      o.OrderNumber(),
 			CustomerName:     o.CustomerName(),
 			CustomerContact:  o.CustomerContact(),
@@ -438,7 +441,7 @@ func (r *OrderRepository) UpdateStatus(ctx context.Context, userID, id uuid.UUID
 
 	res := r.db.WithContext(ctx).
 		Model(&orderGORM{}).
-		Where("id = ? AND user_id = ?", id, userID).
+		Where("id = ?", id).
 		Updates(updates)
 
 	if res.Error != nil {
@@ -465,7 +468,7 @@ func (r *OrderRepository) UpdatePaymentStatus(ctx context.Context, userID, id uu
 
 	res := r.db.WithContext(ctx).
 		Model(&orderGORM{}).
-		Where("id = ? AND user_id = ?", id, userID).
+		Where("id = ?", id).
 		Updates(updates)
 
 	if res.Error != nil {
@@ -480,7 +483,7 @@ func (r *OrderRepository) UpdatePaymentStatus(ctx context.Context, userID, id uu
 
 func (r *OrderRepository) Delete(ctx context.Context, userID, id uuid.UUID) error {
 	res := r.db.WithContext(ctx).
-		Where("id = ? AND user_id = ?", id, userID).
+		Where("id = ?", id).
 		Delete(&orderGORM{})
 
 	if res.Error != nil {
@@ -526,15 +529,14 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 				SELECT COUNT(*) 
 				FROM order_items oi
 				JOIN orders o2 ON o2.id = oi.order_id
-				WHERE o2.user_id = ? AND o2.status NOT IN ('CANCELLED', 'UNPAID') AND oi.mapping_status = 'UNMAPPED'
+				WHERE o2.status NOT IN ('CANCELLED', 'UNPAID') AND oi.mapping_status = 'UNMAPPED'
 			), 0) AS unmapped_items_count,
 			COALESCE(COUNT(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN 1 END), 0) AS pending_orders_count,
 			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS pending_gross_sales,
 			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
 			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN net_profit ELSE 0 END), 0) AS pending_net_profit
 		FROM orders
-		WHERE user_id = ? 
-		  AND status NOT IN ('CANCELLED', 'UNPAID')
+		WHERE status NOT IN ('CANCELLED', 'UNPAID')
 		  AND (? = 'ALL' OR channel = ?)
 		  AND (?::timestamptz IS NULL OR created_at >= ?)
 		  AND (?::timestamptz IS NULL OR created_at <= ?)
@@ -548,8 +550,6 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 	var agg aggResult
 	err := r.db.WithContext(ctx).Raw(
 		query,
-		userID,
-		userID,
 		ch, ch,
 		dateFrom, dateFrom,
 		dateTo, dateTo,
@@ -685,8 +685,7 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 				COALESCE(SUM(oa.amount), 0) AS total
 			FROM order_allocations oa
 			JOIN orders o ON o.id = oa.order_id
-			WHERE o.user_id = ? 
-			  AND o.status NOT IN ('CANCELLED', 'UNPAID')
+			WHERE o.status NOT IN ('CANCELLED', 'UNPAID')
 			  AND o.payment_status = 'PAID'
 			  AND (? = 'ALL' OR o.channel = ?)
 			  AND (?::timestamptz IS NULL OR o.created_at >= ?)
@@ -695,7 +694,6 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 		`
 		_ = r.db.WithContext(ctx).Raw(
 			allocQuery,
-			userID,
 			ch, ch,
 			dateFrom, dateFrom,
 			dateTo, dateTo,
@@ -781,7 +779,7 @@ func (r *OrderRepository) GetNextManualOrderNumber(ctx context.Context, userID u
 	var lastOrderNumber string
 	err := r.db.WithContext(ctx).
 		Model(&orderGORM{}).
-		Where("user_id = ? AND order_number LIKE ?", userID, prefix+"%").
+		Where("order_number LIKE ?", prefix+"%").
 		Order("order_number DESC").
 		Limit(1).
 		Pluck("order_number", &lastOrderNumber).Error

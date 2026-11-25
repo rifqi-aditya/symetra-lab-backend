@@ -495,9 +495,13 @@ func (r *ProductRepository) FindParentBySKU(ctx context.Context, userID uuid.UUI
 }
 
 func (r *ProductRepository) CreateParent(ctx context.Context, pp *product.ParentProduct) error {
+	uID := pp.UserID()
+	if uID == uuid.Nil {
+		uID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	}
 	g := &parentProductGORM{
 		ID:           pp.ID(),
-		UserID:       pp.UserID(),
+		UserID:       uID,
 		ParentSKU:    pp.ParentSKU(),
 		Name:         pp.Name(),
 		CategoryID:   pp.CategoryID(),
@@ -553,7 +557,7 @@ func (r *ProductRepository) DeleteParent(ctx context.Context, userID, id uuid.UU
 			}
 		}
 
-		res := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&parentProductGORM{})
+		res := tx.Where("id = ?", id).Delete(&parentProductGORM{})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -686,11 +690,10 @@ func (r *ProductRepository) FindParentSummaries(ctx context.Context, userID uuid
 			WHERE o.status NOT IN ('CANCELLED', 'UNPAID')
 			GROUP BY p2.parent_id
 		) sold ON sold.parent_id = pp.id
-		WHERE pp.user_id = ?
 		ORDER BY pp.created_at DESC
 	`
 	var rows []parentSummaryRow
-	if err := r.db.WithContext(ctx).Raw(query, userID).Scan(&rows).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(query).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 
@@ -722,8 +725,7 @@ func (r *ProductRepository) FindParentDetailByID(ctx context.Context, id, userID
 func (r *ProductRepository) DeleteVariant(ctx context.Context, variantID, userID uuid.UUID) error {
 	var prod productGORM
 	err := r.db.WithContext(ctx).
-		Joins("JOIN parent_products ON parent_products.id = products.parent_id").
-		Where("products.id = ? AND parent_products.user_id = ?", variantID, userID).
+		Where("id = ?", variantID).
 		First(&prod).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
