@@ -58,6 +58,7 @@ func (parentProductGORM) TableName() string {
 type productGORM struct {
 	ID                    uuid.UUID                  `gorm:"column:id;primaryKey;type:uuid"`
 	ParentID              uuid.UUID                  `gorm:"column:parent_id;type:uuid"`
+	Name                  string                     `gorm:"column:name"`
 	VariantName           string                     `gorm:"column:variant_name"`
 	SKU                   *string                    `gorm:"column:sku"`
 	MaterialType          string                     `gorm:"column:material_type"`
@@ -279,6 +280,7 @@ func (r *ProductRepository) Create(ctx context.Context, p *product.Product) erro
 		g := &productGORM{
 			ID:                    p.ID(),
 			ParentID:              p.ParentID(),
+			Name:                  p.Name(),
 			VariantName:           p.VariantName(),
 			SKU:                   p.SKU(),
 			MaterialType:          p.MaterialType(),
@@ -329,6 +331,7 @@ func (r *ProductRepository) Create(ctx context.Context, p *product.Product) erro
 func (r *ProductRepository) Update(ctx context.Context, p *product.Product) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		updates := map[string]interface{}{
+			"name":                     p.Name(),
 			"variant_name":             p.VariantName(),
 			"sku":                      p.SKU(),
 			"material_type":            p.MaterialType(),
