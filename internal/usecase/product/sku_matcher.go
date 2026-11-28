@@ -73,29 +73,15 @@ func (m *SKUMatcher) MatchItem(
 	var p *product.Product
 	var err error
 
-	// 1. If existing product ID is already bound, use it
-	if input.ExistingProdID != nil && *input.ExistingProdID != uuid.Nil {
-		p, _ = m.productRepo.FindByID(ctx, input.UserID, *input.ExistingProdID)
+	// Match strictly by Candidate SKU (ModelSKU first, then ItemSKU) as the single source of truth
+	targetSKU := strings.TrimSpace(input.ModelSKU)
+	if targetSKU == "" {
+		targetSKU = strings.TrimSpace(input.ItemSKU)
 	}
-
-	// 2. Try matching by Candidate SKU (ModelSKU first, then ItemSKU)
-	if p == nil {
-		targetSKU := strings.TrimSpace(input.ModelSKU)
-		if targetSKU == "" {
-			targetSKU = strings.TrimSpace(input.ItemSKU)
-		}
-		if targetSKU != "" {
-			p, err = m.productRepo.FindBySKU(ctx, input.UserID, targetSKU)
-			if err != nil {
-				p = nil
-			}
-		}
-	}
-
-	// 3. Fallback to historical channel mapping if not found by SKU
-	if p == nil && m.mappingFinder != nil && input.ChannelItemID > 0 {
-		if histID, hErr := m.mappingFinder.FindHistoricalProductID(ctx, input.ChannelItemID, input.ChannelModelID); hErr == nil && histID != nil {
-			p, _ = m.productRepo.FindByID(ctx, input.UserID, *histID)
+	if targetSKU != "" {
+		p, err = m.productRepo.FindBySKU(ctx, input.UserID, targetSKU)
+		if err != nil {
+			p = nil
 		}
 	}
 

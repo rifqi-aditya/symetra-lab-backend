@@ -175,7 +175,7 @@ func TestSKUMatcher_MatchBySKU(t *testing.T) {
 	}
 }
 
-func TestSKUMatcher_HistoricalFallback(t *testing.T) {
+func TestSKUMatcher_StrictSKUOnly_IgnoresHistoricalFallback(t *testing.T) {
 	prodID := uuid.New()
 	parentID := uuid.New()
 	userID := uuid.New()
@@ -199,7 +199,7 @@ func TestSKUMatcher_HistoricalFallback(t *testing.T) {
 	matcher := usecaseProduct.NewSKUMatcher(repo, calc, finder)
 
 	ctx := context.Background()
-	// Candidate SKU is unknown/empty, but channel_item_id = 99999 is in historical mapping
+	// Candidate SKU is empty: even if channel_item_id = 99999 exists in history, strict SKU-only matching must remain UNMAPPED
 	res := matcher.MatchItem(ctx, usecaseProduct.MatchItemInput{
 		UserID:        userID,
 		ModelSKU:      "",
@@ -210,17 +210,11 @@ func TestSKUMatcher_HistoricalFallback(t *testing.T) {
 		SellingPrice:  25000,
 	}, nil)
 
-	if res.MappingStatus != "MATCHED" {
-		t.Errorf("expected MATCHED, got %s", res.MappingStatus)
+	if res.MappingStatus != "UNMAPPED" {
+		t.Errorf("expected UNMAPPED when SKU is empty, got %s", res.MappingStatus)
 	}
-	if res.ProductID == nil || *res.ProductID != prodID {
-		t.Errorf("expected product ID %v, got %v", prodID, res.ProductID)
-	}
-	if res.MatchedSKU != sku {
-		t.Errorf("expected SKU %s, got %s", sku, res.MatchedSKU)
-	}
-	if res.ProductName != "3DBenchy" {
-		t.Errorf("expected 3DBenchy, got %s", res.ProductName)
+	if res.ProductID != nil {
+		t.Errorf("expected nil ProductID when SKU does not match, got %v", res.ProductID)
 	}
 }
 
