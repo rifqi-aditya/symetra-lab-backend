@@ -132,21 +132,7 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 	}
 
 	// 7. Shopee Recommended Price
-	totalFeePercent := 0.14
-	flatFee := 1250.0
-	mp := input.Marketplace
-	if mp != nil && mp.IsActive {
-		pFees := (mp.CommissionPercent + mp.PromoFeePercent + mp.FreeShippingPercent) / 100.0
-		if pFees > 0 && pFees < 0.9 {
-			totalFeePercent = pFees
-		}
-		if mp.OrderFeeIDR > 0 {
-			flatFee = mp.OrderFeeIDR
-		}
-	}
-
-	shopeeRecommended := (baseSellingPrice + flatFee) / (1.0 - totalFeePercent)
-	shopeeRecommended = math.Ceil(shopeeRecommended/100.0) * 100.0
+	shopeeRecommended := CalculateShopeePrice(baseSellingPrice, input.Marketplace)
 
 	return ProductCostBreakdown{
 		FilamentCost:           RoundTwo(filamentCost),
@@ -162,4 +148,27 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 		BaseSellingPrice:       RoundTwo(baseSellingPrice),
 		ShopeeRecommendedPrice: RoundTwo(shopeeRecommended),
 	}
+}
+
+// CalculateShopeePrice grosses up a base selling price with active Shopee fees
+// and rounds up to the nearest Rp 50.
+func CalculateShopeePrice(baseSellingPrice float64, mp *MarketplacePlatformInput) float64 {
+	if baseSellingPrice <= 0 {
+		return 0
+	}
+
+	totalFeePercent := 0.14
+	flatFee := 1250.0
+	if mp != nil && mp.IsActive {
+		pFees := (mp.CommissionPercent + mp.PromoFeePercent + mp.FreeShippingPercent) / 100.0
+		if pFees >= 0 && pFees < 0.9 {
+			totalFeePercent = pFees
+		}
+		if mp.OrderFeeIDR >= 0 {
+			flatFee = mp.OrderFeeIDR
+		}
+	}
+
+	raw := (baseSellingPrice + flatFee) / (1.0 - totalFeePercent)
+	return RoundTwo(math.Ceil(raw/50.0) * 50.0)
 }
