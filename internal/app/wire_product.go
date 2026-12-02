@@ -113,6 +113,7 @@ func wireProductModule(db *gorm.DB, cfg *config.Config) *ProductModule {
 		deleteProductUC,
 		autoGenSKUUC,
 		productRepo,
+		shopConfigRepo,
 	)
 	categoryHandler := handler.NewCategoryHandler(
 		listCategoriesUC,
