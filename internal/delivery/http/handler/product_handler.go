@@ -106,7 +106,7 @@ func (h *ProductHandler) List(c echo.Context) error {
 
 	items := make([]dto.ProductListItemResponse, len(output.Items))
 	for i, item := range output.Items {
-		items[i] = dto.ToProductListItemResponse(item.Product, item.TotalSold)
+		items[i] = dto.ToProductListItemResponse(item.Product, item.TotalSold, item.CostBreakdown.ShopeeRecommendedPrice)
 	}
 
 	if isPaginated {

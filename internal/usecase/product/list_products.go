@@ -2,7 +2,6 @@ package product
 
 import (
 	"context"
-	"math"
 	"sort"
 	"sync"
 
@@ -10,6 +9,7 @@ import (
 
 	"symetra-lab-backend-v2/internal/domain/costing"
 	"symetra-lab-backend-v2/internal/domain/product"
+	"symetra-lab-backend-v2/internal/domain/shopconfig"
 )
 
 type ProductItemOutput struct {
@@ -24,12 +24,14 @@ type ListProductsOutput struct {
 }
 
 type ListProductsUseCase struct {
-	productRepo product.Repository
+	productRepo    product.Repository
+	shopConfigRepo shopconfig.Repository
 }
 
-func NewListProductsUseCase(pRepo product.Repository) *ListProductsUseCase {
+func NewListProductsUseCase(pRepo product.Repository, sConfigRepo shopconfig.Repository) *ListProductsUseCase {
 	return &ListProductsUseCase{
-		productRepo: pRepo,
+		productRepo:    pRepo,
+		shopConfigRepo: sConfigRepo,
 	}
 }
 
@@ -39,10 +41,11 @@ func (uc *ListProductsUseCase) Execute(ctx context.Context, userID uuid.UUID, fi
 		total    int64
 		errProd  error
 		soldMap  map[uuid.UUID]int
+		mpInput  *costing.MarketplacePlatformInput
 	)
 
 	var wg sync.WaitGroup
-	wg.Add(2)
+	wg.Add(3)
 
 	go func() {
 		defer wg.Done()
@@ -58,6 +61,22 @@ func (uc *ListProductsUseCase) Execute(ctx context.Context, userID uuid.UUID, fi
 		}
 	}()
 
+	go func() {
+		defer wg.Done()
+		if uc.shopConfigRepo == nil {
+			return
+		}
+		if mp, err := uc.shopConfigRepo.GetActiveMarketplace(ctx, userID, "shopee"); err == nil && mp != nil {
+			mpInput = &costing.MarketplacePlatformInput{
+				CommissionPercent:   mp.CommissionPercent(),
+				PromoFeePercent:     mp.PromoFeePercent(),
+				FreeShippingPercent: mp.FreeShippingPercent(),
+				OrderFeeIDR:         mp.OrderFeeIDR(),
+				IsActive:            mp.IsActive(),
+			}
+		}
+	}()
+
 	wg.Wait()
 
 	if errProd != nil {
@@ -66,10 +85,7 @@ func (uc *ListProductsUseCase) Execute(ctx context.Context, userID uuid.UUID, fi
 
 	items := make([]ProductItemOutput, len(products))
 	for i, p := range products {
-		shopeeRecommended := 0.0
-		if p.BaseSellingPrice() > 0 {
-			shopeeRecommended = math.Ceil(((p.BaseSellingPrice() + 1250.0) / (1.0 - 0.14)) / 100.0) * 100.0
-		}
+		shopeeRecommended := costing.CalculateShopeePrice(p.BaseSellingPrice(), mpInput)
 		cb := costing.ProductCostBreakdown{
 			BaseHPP:                p.BaseHPP(),
 			BaseSellingPrice:       p.BaseSellingPrice(),

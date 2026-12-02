@@ -232,14 +232,15 @@ type ProductListItemResponse struct {
 	PackagingPresetID     *uuid.UUID `json:"packaging_preset_id,omitempty"`
 	BatchSize             int        `json:"batch_size"`
 	PackingFeeIDR         int        `json:"packing_fee_idr,omitempty"`
-	BaseHPP               float64    `json:"base_hpp"`
-	BaseSellingPrice      float64    `json:"base_selling_price"`
-	TargetMarginPercent   int        `json:"target_margin_percent"`
-	TotalSold             int        `json:"total_sold"`
-	CreatedAt             time.Time  `json:"created_at"`
+	BaseHPP                float64    `json:"base_hpp"`
+	BaseSellingPrice       float64    `json:"base_selling_price"`
+	ShopeeRecommendedPrice float64    `json:"shopee_recommended_price"`
+	TargetMarginPercent    int        `json:"target_margin_percent"`
+	TotalSold              int        `json:"total_sold"`
+	CreatedAt              time.Time  `json:"created_at"`
 }
 
-func ToProductListItemResponse(p *product.Product, totalSold int) ProductListItemResponse {
+func ToProductListItemResponse(p *product.Product, totalSold int, shopeeRecommendedPrice float64) ProductListItemResponse {
 	bSize := p.BatchSize()
 	if bSize <= 0 {
 		bSize = 1
@@ -248,27 +249,28 @@ func ToProductListItemResponse(p *product.Product, totalSold int) ProductListIte
 	plateHours := math.Round(p.DefaultPrintTimeHours()*float64(bSize)*1000) / 1000
 
 	return ProductListItemResponse{
-		ID:                    p.ID(),
-		ParentID:              p.ParentID(),
-		VariantName:           p.VariantName(),
-		Name:                  p.Name(),
-		ParentSKU:             p.ParentSKU(),
-		SKU:                   p.SKU(),
-		Category:              p.Category(),
-		CategoryID:            p.CategoryID(),
-		ThumbnailURL:          p.ThumbnailURL(),
-		MaterialType:          p.MaterialType(),
-		DefaultWeightGrams:    p.DefaultWeightGrams(),
-		PlateWeightGrams:      plateWeight,
-		DefaultPrintTimeHours: p.DefaultPrintTimeHours(),
-		PlatePrintTimeHours:   plateHours,
-		PackagingPresetID:     nil,
-		BatchSize:             p.BatchSize(),
-		PackingFeeIDR:         0,
-		BaseHPP:               p.BaseHPP(),
-		BaseSellingPrice:      p.BaseSellingPrice(),
-		TargetMarginPercent:   p.TargetMarginPercent(),
-		TotalSold:             totalSold,
-		CreatedAt:             p.CreatedAt(),
+		ID:                     p.ID(),
+		ParentID:               p.ParentID(),
+		VariantName:            p.VariantName(),
+		Name:                   p.Name(),
+		ParentSKU:              p.ParentSKU(),
+		SKU:                    p.SKU(),
+		Category:               p.Category(),
+		CategoryID:             p.CategoryID(),
+		ThumbnailURL:           p.ThumbnailURL(),
+		MaterialType:           p.MaterialType(),
+		DefaultWeightGrams:     p.DefaultWeightGrams(),
+		PlateWeightGrams:       plateWeight,
+		DefaultPrintTimeHours:  p.DefaultPrintTimeHours(),
+		PlatePrintTimeHours:    plateHours,
+		PackagingPresetID:      nil,
+		BatchSize:              p.BatchSize(),
+		PackingFeeIDR:          0,
+		BaseHPP:                p.BaseHPP(),
+		BaseSellingPrice:       p.BaseSellingPrice(),
+		ShopeeRecommendedPrice: shopeeRecommendedPrice,
+		TargetMarginPercent:    p.TargetMarginPercent(),
+		TotalSold:              totalSold,
+		CreatedAt:              p.CreatedAt(),
 	}
 }

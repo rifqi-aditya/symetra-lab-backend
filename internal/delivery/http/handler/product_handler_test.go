@@ -243,7 +243,7 @@ func TestParentProductAndVariants(t *testing.T) {
 	repo := newMockProductRepository()
 	userID := uuid.New()
 
-	listUC := productUC.NewListProductsUseCase(repo)
+	listUC := productUC.NewListProductsUseCase(repo, nil)
 	getUC := productUC.NewGetProductUseCase(repo, nil, nil, nil, nil)
 	createUC := productUC.NewCreateProductUseCase(repo, nil, nil, nil, nil, nil)
 	updateUC := productUC.NewUpdateProductUseCase(repo, nil, nil, nil, nil, nil)
@@ -466,7 +466,7 @@ func TestCreateParentProduct(t *testing.T) {
 	repo := newMockProductRepository()
 	userID := uuid.New()
 
-	listUC := productUC.NewListProductsUseCase(repo)
+	listUC := productUC.NewListProductsUseCase(repo, nil)
 	getUC := productUC.NewGetProductUseCase(repo, nil, nil, nil, nil)
 	createUC := productUC.NewCreateProductUseCase(repo, nil, nil, nil, nil, nil)
 	updateUC := productUC.NewUpdateProductUseCase(repo, nil, nil, nil, nil, nil)
