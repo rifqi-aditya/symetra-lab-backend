@@ -488,15 +488,21 @@ func TestParentProductAndVariants(t *testing.T) {
 		if resp.Data.BaseSellingPrice != 25000.0 {
 			t.Errorf("expected base_selling_price 25000, got %f", resp.Data.BaseSellingPrice)
 		}
+		// (25000 + 1250) / (1 - 0.125) = 26250 / 0.875 = 30000
+		if resp.Data.CostBreakdown.ShopeeRecommendedPrice != 30000.0 {
+			t.Errorf("expected created variant shopee_recommended_price 30000, got %f", resp.Data.CostBreakdown.ShopeeRecommendedPrice)
+		}
 		createdVariantID = resp.Data.ID
 	})
 
 	t.Run("PUT /api/v1/products/variants/:variant_id should update variant specifications", func(t *testing.T) {
 		updatedName := "Miniature V2"
 		updatedWeight := 28.0
+		updatedPrice := 40000.0
 		payload := dto.UpdateVariantRequest{
 			VariantName:        &updatedName,
 			DefaultWeightGrams: &updatedWeight,
+			BaseSellingPrice:   &updatedPrice,
 		}
 		body, _ := json.Marshal(payload)
 		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/products/variants/%s", createdVariantID), bytes.NewReader(body))
@@ -522,6 +528,10 @@ func TestParentProductAndVariants(t *testing.T) {
 		}
 		if resp.Data.DefaultWeightGrams != 28.0 {
 			t.Errorf("expected updated default_weight_grams 28.0, got %f", resp.Data.DefaultWeightGrams)
+		}
+		// (40000 + 1250) / (1 - 0.125) = 41250 / 0.875 = 47142.85 -> ceil to 50 = 47150
+		if resp.Data.CostBreakdown.ShopeeRecommendedPrice != 47150.0 {
+			t.Errorf("expected updated variant shopee_recommended_price 47150, got %f", resp.Data.CostBreakdown.ShopeeRecommendedPrice)
 		}
 	})
 
