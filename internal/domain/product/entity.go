@@ -35,7 +35,6 @@ func (pc *ProductComponent) ID() uuid.UUID            { return pc.id }
 func (pc *ProductComponent) ProductID() uuid.UUID     { return pc.productID }
 func (pc *ProductComponent) ComponentID() *uuid.UUID  { return pc.componentID }
 func (pc *ProductComponent) Quantity() float64        { return pc.quantity }
-func (pc *ProductComponent) MarkupPercent() float64   { return 0 }
 func (pc *ProductComponent) CreatedAt() time.Time     { return pc.createdAt }
 
 // ProductPackagingItem represents custom packaging material required for one unit of product.

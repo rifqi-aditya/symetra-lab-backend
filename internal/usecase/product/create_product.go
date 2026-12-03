@@ -18,9 +18,8 @@ import (
 )
 
 type ComponentInput struct {
-	ComponentID   *uuid.UUID
-	Quantity      float64
-	MarkupPercent float64
+	ComponentID *uuid.UUID
+	Quantity    float64
 }
 
 type PackagingItemInput struct {
@@ -160,17 +159,14 @@ func (uc *CreateProductUseCase) Execute(ctx context.Context, userID uuid.UUID, i
 			now,
 		)
 		price := 0.0
-		markup := 0.0
 		if c.ComponentID != nil && uc.componentRepo != nil {
 			if compEntity, err := uc.componentRepo.FindByID(ctx, userID, *c.ComponentID); err == nil && compEntity != nil {
 				price = compEntity.PricePerUnit()
-				markup = compEntity.DefaultMarkupPercent()
 			}
 		}
 		compCostInputs = append(compCostInputs, costing.ComponentCostInput{
-			PricePerUnit:  price,
-			Quantity:      c.Quantity,
-			MarkupPercent: markup,
+			PricePerUnit: price,
+			Quantity:     c.Quantity,
 		})
 	}
 

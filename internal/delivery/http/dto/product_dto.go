@@ -11,9 +11,8 @@ import (
 )
 
 type ProductComponentInput struct {
-	ComponentID   *string `json:"component_id"`
-	Quantity      float64 `json:"quantity"`
-	MarkupPercent float64 `json:"markup_percent"`
+	ComponentID *string `json:"component_id"`
+	Quantity    float64 `json:"quantity"`
 }
 
 type ProductPackagingInput struct {
@@ -86,12 +85,11 @@ type UpdateProductRequest struct {
 }
 
 type ProductComponentResponse struct {
-	ID            uuid.UUID  `json:"id"`
-	ProductID     uuid.UUID  `json:"product_id"`
-	ComponentID   *uuid.UUID `json:"component_id"`
-	Quantity      float64    `json:"quantity"`
-	MarkupPercent float64    `json:"markup_percent"`
-	CreatedAt     time.Time  `json:"created_at"`
+	ID          uuid.UUID  `json:"id"`
+	ProductID   uuid.UUID  `json:"product_id"`
+	ComponentID *uuid.UUID `json:"component_id"`
+	Quantity    float64    `json:"quantity"`
+	CreatedAt   time.Time  `json:"created_at"`
 }
 
 type ProductPackagingItemResponse struct {
@@ -147,12 +145,11 @@ func ToProductResponse(p *product.Product, totalSold int, cb costing.ProductCost
 	comps := make([]ProductComponentResponse, len(p.Components()))
 	for i, c := range p.Components() {
 		comps[i] = ProductComponentResponse{
-			ID:            c.ID(),
-			ProductID:     c.ProductID(),
-			ComponentID:   c.ComponentID(),
-			Quantity:      c.Quantity(),
-			MarkupPercent: c.MarkupPercent(),
-			CreatedAt:     c.CreatedAt(),
+			ID:          c.ID(),
+			ProductID:   c.ProductID(),
+			ComponentID: c.ComponentID(),
+			Quantity:    c.Quantity(),
+			CreatedAt:   c.CreatedAt(),
 		}
 	}
 

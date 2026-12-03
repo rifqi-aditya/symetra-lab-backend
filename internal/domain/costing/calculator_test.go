@@ -40,24 +40,47 @@ func TestCalculate_DefaultValues(t *testing.T) {
 
 func TestCalculate_WithComponentsAndPackaging(t *testing.T) {
 	input := CalculationInput{
-		MaterialType:          "PETG",
-		DefaultWeightGrams:    100,
-		DefaultPrintTimeHours: 4.0,
-		TargetMarginPercent:   40,
+		MaterialType:          "PLA",
+		DefaultWeightGrams:    10,
+		DefaultPrintTimeHours: 1.0,
+		TargetMarginPercent:   30,
 		Components: []ComponentCostInput{
-			{PricePerUnit: 500, Quantity: 4, MarkupPercent: 20},
+			{PricePerUnit: 500, Quantity: 4},
 		},
-		PackingFeeIDR: 2500,
+		PackingFeeIDR: 2000,
+		ShopConfig: &ShopConfigInput{
+			FilamentPricePerRoll:    175000,
+			FilamentWeightGrams:     1000,
+			ElectricityTariffPerKwh: 1700,
+			PrinterPowerWatts:       175,
+			PrinterPrice:            6800000,
+			PrinterLifespanHours:    4000,
+			FailureBufferPercent:    0, // simplify exact hand calculation
+			MaintenanceRatePerHour:  500,
+		},
 	}
 
 	result := Calculate(input)
 
-	expectedHardware := (500.0 * 4.0) * 1.2 // 2400
+	expectedHardware := 500.0 * 4.0 // 2000 (base cost, no markup)
 	if result.HardwareCost != expectedHardware {
 		t.Errorf("Expected hardware cost %f, got %f", expectedHardware, result.HardwareCost)
 	}
-	if result.PackagingCost != 2500 {
-		t.Errorf("Expected packaging cost 2500, got %f", result.PackagingCost)
+	if result.PackagingCost != 2000 {
+		t.Errorf("Expected packaging cost 2000, got %f", result.PackagingCost)
+	}
+
+	// Print base: filament(1750) + elec(297.5) + dep(1700) + maint(500) = 4247.5
+	// Marginable HPP = printBase(4247.5) + hardware(2000) = 6247.5
+	// Total BaseHPP = 6247.5 + packing(2000) = 8247.5
+	if result.BaseHPP != 8247.5 {
+		t.Errorf("Expected BaseHPP 8247.5, got %f", result.BaseHPP)
+	}
+
+	// Gross margin 30% on marginable ONLY, packing added after without margin:
+	// (6247.5 / 0.70) + 2000 = 8925 + 2000 = 10925 -> ceil to 50 = 10950
+	if result.BaseSellingPrice != 10950 {
+		t.Errorf("Expected BaseSellingPrice 10950, got %f", result.BaseSellingPrice)
 	}
 }
 

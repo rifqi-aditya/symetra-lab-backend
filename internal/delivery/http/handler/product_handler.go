@@ -205,9 +205,8 @@ func (h *ProductHandler) Create(c echo.Context) error {
 	comps := make([]productUC.ComponentInput, len(req.Components))
 	for i, comp := range req.Components {
 		comps[i] = productUC.ComponentInput{
-			ComponentID:   parseUUIDPtr(comp.ComponentID),
-			Quantity:      comp.Quantity,
-			MarkupPercent: comp.MarkupPercent,
+			ComponentID: parseUUIDPtr(comp.ComponentID),
+			Quantity:    comp.Quantity,
 		}
 	}
 
@@ -272,9 +271,8 @@ func (h *ProductHandler) Update(c echo.Context) error {
 		cList := make([]productUC.ComponentInput, len(*req.Components))
 		for i, comp := range *req.Components {
 			cList[i] = productUC.ComponentInput{
-				ComponentID:   parseUUIDPtr(comp.ComponentID),
-				Quantity:      comp.Quantity,
-				MarkupPercent: comp.MarkupPercent,
+				ComponentID: parseUUIDPtr(comp.ComponentID),
+				Quantity:    comp.Quantity,
 			}
 		}
 		comps = &cList
@@ -609,9 +607,8 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 	comps := make([]productUC.ComponentInput, len(req.Components))
 	for i, comp := range req.Components {
 		comps[i] = productUC.ComponentInput{
-			ComponentID:   parseUUIDPtr(comp.ComponentID),
-			Quantity:      comp.Quantity,
-			MarkupPercent: comp.MarkupPercent,
+			ComponentID: parseUUIDPtr(comp.ComponentID),
+			Quantity:    comp.Quantity,
 		}
 	}
 
@@ -673,9 +670,8 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 		cList := make([]productUC.ComponentInput, len(*req.Components))
 		for i, comp := range *req.Components {
 			cList[i] = productUC.ComponentInput{
-				ComponentID:   parseUUIDPtr(comp.ComponentID),
-				Quantity:      comp.Quantity,
-				MarkupPercent: comp.MarkupPercent,
+				ComponentID: parseUUIDPtr(comp.ComponentID),
+				Quantity:    comp.Quantity,
 			}
 		}
 		comps = &cList

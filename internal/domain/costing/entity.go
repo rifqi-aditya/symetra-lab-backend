@@ -41,9 +41,8 @@ type MarketplacePlatformInput struct {
 }
 
 type ComponentCostInput struct {
-	PricePerUnit  float64
-	Quantity      float64
-	MarkupPercent float64
+	PricePerUnit float64
+	Quantity     float64
 }
 
 type PackagingCostInput struct {

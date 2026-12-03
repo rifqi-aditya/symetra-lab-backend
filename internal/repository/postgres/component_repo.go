@@ -12,14 +12,13 @@ import (
 )
 
 type componentGORM struct {
-	ID                   uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
-	UserID               uuid.UUID `gorm:"column:user_id;type:uuid"`
-	Name                 string    `gorm:"column:name"`
-	PricePerUnit         float64   `gorm:"column:price_per_unit"`
-	DefaultMarkupPercent float64   `gorm:"column:default_markup_percent"`
-	Description          *string   `gorm:"column:description"`
-	CreatedAt            time.Time `gorm:"column:created_at"`
-	UpdatedAt            time.Time `gorm:"column:updated_at"`
+	ID           uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	UserID       uuid.UUID `gorm:"column:user_id;type:uuid"`
+	Name         string    `gorm:"column:name"`
+	PricePerUnit float64   `gorm:"column:price_per_unit"`
+	Description  *string   `gorm:"column:description"`
+	CreatedAt    time.Time `gorm:"column:created_at"`
+	UpdatedAt    time.Time `gorm:"column:updated_at"`
 }
 
 func (componentGORM) TableName() string {
@@ -43,7 +42,6 @@ func mapComponentGORMToDomain(c *componentGORM) *component.Component {
 		c.UserID,
 		c.Name,
 		c.PricePerUnit,
-		c.DefaultMarkupPercent,
 		c.Description,
 		c.CreatedAt,
 		c.UpdatedAt,
@@ -75,14 +73,13 @@ func (r *ComponentRepository) FindByID(ctx context.Context, userID, id uuid.UUID
 
 func (r *ComponentRepository) Create(ctx context.Context, c *component.Component) error {
 	m := componentGORM{
-		ID:                   c.ID(),
-		UserID:               c.UserID(),
-		Name:                 c.Name(),
-		PricePerUnit:         c.PricePerUnit(),
-		DefaultMarkupPercent: c.DefaultMarkupPercent(),
-		Description:          c.Description(),
-		CreatedAt:            c.CreatedAt(),
-		UpdatedAt:            c.UpdatedAt(),
+		ID:           c.ID(),
+		UserID:       c.UserID(),
+		Name:         c.Name(),
+		PricePerUnit: c.PricePerUnit(),
+		Description:  c.Description(),
+		CreatedAt:    c.CreatedAt(),
+		UpdatedAt:    c.UpdatedAt(),
 	}
 	return r.db.WithContext(ctx).Create(&m).Error
 }
@@ -91,11 +88,10 @@ func (r *ComponentRepository) Update(ctx context.Context, c *component.Component
 	return r.db.WithContext(ctx).Model(&componentGORM{}).
 		Where("id = ?", c.ID()).
 		Updates(map[string]interface{}{
-			"name":                   c.Name(),
-			"price_per_unit":         c.PricePerUnit(),
-			"default_markup_percent": c.DefaultMarkupPercent(),
-			"description":            c.Description(),
-			"updated_at":             c.UpdatedAt(),
+			"name":           c.Name(),
+			"price_per_unit": c.PricePerUnit(),
+			"description":    c.Description(),
+			"updated_at":     c.UpdatedAt(),
 		}).Error
 }
 

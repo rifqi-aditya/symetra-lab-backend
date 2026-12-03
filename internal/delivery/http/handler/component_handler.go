@@ -83,16 +83,10 @@ func (h *ComponentHandler) Create(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid payload", "Component name is required"))
 	}
 
-	markup := 0.0
-	if req.DefaultMarkupPercent != nil {
-		markup = *req.DefaultMarkupPercent
-	}
-
 	comp, err := h.createUC.Execute(c.Request().Context(), userID, componentUC.CreateComponentInput{
-		Name:                 req.Name,
-		PricePerUnit:         req.PricePerUnit,
-		DefaultMarkupPercent: markup,
-		Description:          req.Description,
+		Name:         req.Name,
+		PricePerUnit: req.PricePerUnit,
+		Description:  req.Description,
 	})
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to create component", err.Error()))
@@ -131,21 +125,16 @@ func (h *ComponentHandler) Update(c echo.Context) error {
 	if req.PricePerUnit != nil && *req.PricePerUnit >= 0 {
 		price = *req.PricePerUnit
 	}
-	markup := existing.DefaultMarkupPercent()
-	if req.DefaultMarkupPercent != nil {
-		markup = *req.DefaultMarkupPercent
-	}
 	desc := existing.Description()
 	if req.Description != nil {
 		desc = req.Description
 	}
 
 	comp, err := h.updateUC.Execute(c.Request().Context(), userID, componentUC.UpdateComponentInput{
-		ID:                   id,
-		Name:                 name,
-		PricePerUnit:         price,
-		DefaultMarkupPercent: markup,
-		Description:          desc,
+		ID:           id,
+		Name:         name,
+		PricePerUnit: price,
+		Description:  desc,
 	})
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to update component", err.Error()))
