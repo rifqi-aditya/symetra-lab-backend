@@ -14,10 +14,12 @@ type ParentProductSummaryResponse struct {
 	CategoryName string     `json:"category_name"`
 	ThumbnailURL *string    `json:"thumbnail_url"`
 	DesignLink   *string    `json:"design_link"`
-	VariantCount int        `json:"variant_count"`
-	MinPrice     float64    `json:"min_price"`
-	MaxPrice     float64    `json:"max_price"`
-	TotalSold    int        `json:"total_sold"`
+	VariantCount   int        `json:"variant_count"`
+	MinPrice       float64    `json:"min_price"`
+	MaxPrice       float64    `json:"max_price"`
+	MinShopeePrice float64    `json:"min_shopee_price"`
+	MaxShopeePrice float64    `json:"max_shopee_price"`
+	TotalSold      int        `json:"total_sold"`
 	CreatedAt    time.Time  `json:"created_at"`
 	UpdatedAt    time.Time  `json:"updated_at"`
 }

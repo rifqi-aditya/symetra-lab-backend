@@ -1,4 +1,4 @@
-﻿package component
+package component
 
 import (
 	"context"
@@ -9,10 +9,9 @@ import (
 )
 
 type CreateComponentInput struct {
-	Name                 string
-	PricePerUnit         float64
-	DefaultMarkupPercent float64
-	Description          *string
+	Name         string
+	PricePerUnit float64
+	Description  *string
 }
 
 type CreateComponentUseCase struct {
@@ -24,7 +23,7 @@ func NewCreateComponentUseCase(repo component.Repository) *CreateComponentUseCas
 }
 
 func (uc *CreateComponentUseCase) Execute(ctx context.Context, userID uuid.UUID, input CreateComponentInput) (*component.Component, error) {
-	comp, err := component.NewComponent(userID, input.Name, input.PricePerUnit, input.DefaultMarkupPercent, input.Description)
+	comp, err := component.NewComponent(userID, input.Name, input.PricePerUnit, input.Description)
 	if err != nil {
 		return nil, err
 	}
@@ -35,11 +34,10 @@ func (uc *CreateComponentUseCase) Execute(ctx context.Context, userID uuid.UUID,
 }
 
 type UpdateComponentInput struct {
-	ID                   uuid.UUID
-	Name                 string
-	PricePerUnit         float64
-	DefaultMarkupPercent float64
-	Description          *string
+	ID           uuid.UUID
+	Name         string
+	PricePerUnit float64
+	Description  *string
 }
 
 type UpdateComponentUseCase struct {
@@ -55,7 +53,7 @@ func (uc *UpdateComponentUseCase) Execute(ctx context.Context, userID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
-	if err := comp.Update(input.Name, input.PricePerUnit, input.DefaultMarkupPercent, input.Description); err != nil {
+	if err := comp.Update(input.Name, input.PricePerUnit, input.Description); err != nil {
 		return nil, err
 	}
 	if err := uc.repo.Update(ctx, comp); err != nil {

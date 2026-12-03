@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -14,17 +15,19 @@ import (
 	"symetra-lab-backend-v2/internal/delivery/http/dto"
 	"symetra-lab-backend-v2/internal/domain/costing"
 	"symetra-lab-backend-v2/internal/domain/product"
+	"symetra-lab-backend-v2/internal/domain/shopconfig"
 	productUC "symetra-lab-backend-v2/internal/usecase/product"
 )
 
 type ProductHandler struct {
-	listUC       *productUC.ListProductsUseCase
-	getUC        *productUC.GetProductUseCase
-	createUC     *productUC.CreateProductUseCase
-	updateUC     *productUC.UpdateProductUseCase
-	deleteUC     *productUC.DeleteProductUseCase
-	autoGenSKUUC *productUC.AutoGenerateSKUsUseCase
-	productRepo  product.Repository
+	listUC         *productUC.ListProductsUseCase
+	getUC          *productUC.GetProductUseCase
+	createUC       *productUC.CreateProductUseCase
+	updateUC       *productUC.UpdateProductUseCase
+	deleteUC       *productUC.DeleteProductUseCase
+	autoGenSKUUC   *productUC.AutoGenerateSKUsUseCase
+	productRepo    product.Repository
+	shopConfigRepo shopconfig.Repository
 }
 
 func NewProductHandler(
@@ -35,15 +38,34 @@ func NewProductHandler(
 	deleteUC *productUC.DeleteProductUseCase,
 	autoGenSKUUC *productUC.AutoGenerateSKUsUseCase,
 	productRepo product.Repository,
+	shopConfigRepo shopconfig.Repository,
 ) *ProductHandler {
 	return &ProductHandler{
-		listUC:       listUC,
-		getUC:        getUC,
-		createUC:     createUC,
-		updateUC:     updateUC,
-		deleteUC:     deleteUC,
-		autoGenSKUUC: autoGenSKUUC,
-		productRepo:  productRepo,
+		listUC:         listUC,
+		getUC:          getUC,
+		createUC:       createUC,
+		updateUC:       updateUC,
+		deleteUC:       deleteUC,
+		autoGenSKUUC:   autoGenSKUUC,
+		productRepo:    productRepo,
+		shopConfigRepo: shopConfigRepo,
+	}
+}
+
+func (h *ProductHandler) getActiveShopeeInput(ctx context.Context, userID uuid.UUID) *costing.MarketplacePlatformInput {
+	if h.shopConfigRepo == nil {
+		return nil
+	}
+	mp, err := h.shopConfigRepo.GetActiveMarketplace(ctx, userID, "shopee")
+	if err != nil || mp == nil {
+		return nil
+	}
+	return &costing.MarketplacePlatformInput{
+		CommissionPercent:   mp.CommissionPercent(),
+		PromoFeePercent:     mp.PromoFeePercent(),
+		FreeShippingPercent: mp.FreeShippingPercent(),
+		OrderFeeIDR:         mp.OrderFeeIDR(),
+		IsActive:            mp.IsActive(),
 	}
 }
 
@@ -106,7 +128,7 @@ func (h *ProductHandler) List(c echo.Context) error {
 
 	items := make([]dto.ProductListItemResponse, len(output.Items))
 	for i, item := range output.Items {
-		items[i] = dto.ToProductListItemResponse(item.Product, item.TotalSold)
+		items[i] = dto.ToProductListItemResponse(item.Product, item.TotalSold, item.CostBreakdown.ShopeeRecommendedPrice)
 	}
 
 	if isPaginated {
@@ -183,9 +205,8 @@ func (h *ProductHandler) Create(c echo.Context) error {
 	comps := make([]productUC.ComponentInput, len(req.Components))
 	for i, comp := range req.Components {
 		comps[i] = productUC.ComponentInput{
-			ComponentID:   parseUUIDPtr(comp.ComponentID),
-			Quantity:      comp.Quantity,
-			MarkupPercent: comp.MarkupPercent,
+			ComponentID: parseUUIDPtr(comp.ComponentID),
+			Quantity:    comp.Quantity,
 		}
 	}
 
@@ -250,9 +271,8 @@ func (h *ProductHandler) Update(c echo.Context) error {
 		cList := make([]productUC.ComponentInput, len(*req.Components))
 		for i, comp := range *req.Components {
 			cList[i] = productUC.ComponentInput{
-				ComponentID:   parseUUIDPtr(comp.ComponentID),
-				Quantity:      comp.Quantity,
-				MarkupPercent: comp.MarkupPercent,
+				ComponentID: parseUUIDPtr(comp.ComponentID),
+				Quantity:    comp.Quantity,
 			}
 		}
 		comps = &cList
@@ -350,22 +370,26 @@ func (h *ProductHandler) ListParentProducts(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to retrieve parent products", err.Error()))
 	}
 
+	mpInput := h.getActiveShopeeInput(c.Request().Context(), userID)
+
 	resp := make([]dto.ParentProductSummaryResponse, len(summaries))
 	for i, s := range summaries {
 		resp[i] = dto.ParentProductSummaryResponse{
-			ID:           s.ID,
-			ParentSKU:    s.ParentSKU,
-			Name:         s.Name,
-			CategoryID:   s.CategoryID,
-			CategoryName: s.CategoryName,
-			ThumbnailURL: s.ThumbnailURL,
-			DesignLink:   s.DesignLink,
-			VariantCount: s.VariantCount,
-			MinPrice:     s.MinPrice,
-			MaxPrice:     s.MaxPrice,
-			TotalSold:    s.TotalSold,
-			CreatedAt:    s.CreatedAt,
-			UpdatedAt:    s.UpdatedAt,
+			ID:             s.ID,
+			ParentSKU:      s.ParentSKU,
+			Name:           s.Name,
+			CategoryID:     s.CategoryID,
+			CategoryName:   s.CategoryName,
+			ThumbnailURL:   s.ThumbnailURL,
+			DesignLink:     s.DesignLink,
+			VariantCount:   s.VariantCount,
+			MinPrice:       s.MinPrice,
+			MaxPrice:       s.MaxPrice,
+			MinShopeePrice: costing.CalculateShopeePrice(s.MinPrice, mpInput),
+			MaxShopeePrice: costing.CalculateShopeePrice(s.MaxPrice, mpInput),
+			TotalSold:      s.TotalSold,
+			CreatedAt:      s.CreatedAt,
+			UpdatedAt:      s.UpdatedAt,
 		}
 	}
 
@@ -393,6 +417,7 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 
 	soldMap, _ := h.productRepo.GetTotalSoldMap(c.Request().Context(), userID)
 	parentTotalSold, _ := h.productRepo.GetParentTotalSold(c.Request().Context(), id)
+	mpInput := h.getActiveShopeeInput(c.Request().Context(), userID)
 
 	variants := make([]dto.ProductResponse, len(parent.Variants()))
 	variantsSumSold := 0
@@ -400,8 +425,10 @@ func (h *ProductHandler) GetParentProductByID(c echo.Context) error {
 		sold := soldMap[v.ID()]
 		variantsSumSold += sold
 		variants[i] = dto.ToProductResponse(v, sold, costing.ProductCostBreakdown{
-			BaseHPP:          v.BaseHPP(),
-			BaseSellingPrice: v.BaseSellingPrice(),
+			BaseHPP:                v.BaseHPP(),
+			BaseSellingPrice:       v.BaseSellingPrice(),
+			TargetMarginPercent:    v.TargetMarginPercent(),
+			ShopeeRecommendedPrice: costing.CalculateShopeePrice(v.BaseSellingPrice(), mpInput),
 		})
 	}
 
@@ -580,9 +607,8 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 	comps := make([]productUC.ComponentInput, len(req.Components))
 	for i, comp := range req.Components {
 		comps[i] = productUC.ComponentInput{
-			ComponentID:   parseUUIDPtr(comp.ComponentID),
-			Quantity:      comp.Quantity,
-			MarkupPercent: comp.MarkupPercent,
+			ComponentID: parseUUIDPtr(comp.ComponentID),
+			Quantity:    comp.Quantity,
 		}
 	}
 
@@ -614,6 +640,7 @@ func (h *ProductHandler) CreateVariant(c echo.Context) error {
 	if req.BaseSellingPrice != nil && *req.BaseSellingPrice > 0 {
 		prod.SetPricing(prod.BaseHPP(), *req.BaseSellingPrice)
 		cb.BaseSellingPrice = *req.BaseSellingPrice
+		cb.ShopeeRecommendedPrice = costing.CalculateShopeePrice(*req.BaseSellingPrice, h.getActiveShopeeInput(c.Request().Context(), userID))
 		if err := h.productRepo.Update(c.Request().Context(), prod); err != nil {
 			return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to update variant price", err.Error()))
 		}
@@ -643,9 +670,8 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 		cList := make([]productUC.ComponentInput, len(*req.Components))
 		for i, comp := range *req.Components {
 			cList[i] = productUC.ComponentInput{
-				ComponentID:   parseUUIDPtr(comp.ComponentID),
-				Quantity:      comp.Quantity,
-				MarkupPercent: comp.MarkupPercent,
+				ComponentID: parseUUIDPtr(comp.ComponentID),
+				Quantity:    comp.Quantity,
 			}
 		}
 		comps = &cList
@@ -686,6 +712,7 @@ func (h *ProductHandler) UpdateVariant(c echo.Context) error {
 	if req.BaseSellingPrice != nil && *req.BaseSellingPrice > 0 {
 		prod.SetPricing(prod.BaseHPP(), *req.BaseSellingPrice)
 		cb.BaseSellingPrice = *req.BaseSellingPrice
+		cb.ShopeeRecommendedPrice = costing.CalculateShopeePrice(*req.BaseSellingPrice, h.getActiveShopeeInput(c.Request().Context(), userID))
 		if err := h.productRepo.Update(c.Request().Context(), prod); err != nil {
 			return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to update variant price", err.Error()))
 		}

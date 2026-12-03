@@ -13,7 +13,6 @@ func TestNewComponent(t *testing.T) {
 		userID,
 		"608ZZ Ball Bearing",
 		3500,
-		25,
 		&desc,
 	)
 

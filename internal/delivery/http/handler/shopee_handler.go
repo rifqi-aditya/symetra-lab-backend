@@ -443,6 +443,15 @@ func (h *ShopeeHandler) HandlePushWebhook(c echo.Context) error {
 			})
 		}
 
+		if updatedOrder == nil {
+			log.Printf("[Shopee Webhook] Order %s ignored (status %s: unpaid / never paid)", orderSN, status)
+			return c.JSON(http.StatusOK, map[string]interface{}{
+				"status":   "ignored",
+				"code":     push.Code,
+				"order_sn": orderSN,
+			})
+		}
+
 		log.Printf("[Shopee Webhook] Order %s successfully updated to status %s", orderSN, updatedOrder.OrderStatus())
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"status":   "success",

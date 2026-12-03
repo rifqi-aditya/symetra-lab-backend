@@ -90,9 +90,13 @@ func (h *ShopConfigHandler) ListMarketplaces(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, dto.Fail("Gagal mengambil platform marketplace", err.Error()))
 	}
 
-	resp := make([]dto.MarketplacePlatformResponse, len(platforms))
-	for i, p := range platforms {
-		resp[i] = dto.ToMarketplaceResponse(p)
+	activeOnly := c.QueryParam("active_only") == "true"
+	resp := make([]dto.MarketplacePlatformResponse, 0, len(platforms))
+	for _, p := range platforms {
+		if activeOnly && !p.IsActive() {
+			continue
+		}
+		resp = append(resp, dto.ToMarketplaceResponse(p))
 	}
 
 	return c.JSON(http.StatusOK, dto.Success(resp))
@@ -109,13 +113,18 @@ func (h *ShopConfigHandler) CreateMarketplace(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Format data tidak valid", "Field 'name' wajib diisi"))
 	}
 
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
 	p, err := h.createMarketplaceUC.Execute(c.Request().Context(), userID, shopUC.CreateMarketplaceInput{
 		Name:                req.Name,
 		CommissionPercent:   req.CommissionPercent,
 		PromoFeePercent:     req.PromoFeePercent,
 		FreeShippingPercent: req.FreeShippingPercent,
 		OrderFeeIDR:         req.OrderFeeIDR,
-		IsActive:            req.IsActive,
+		IsActive:            isActive,
 	})
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, dto.Fail("Gagal membuat platform: "+err.Error(), err.Error()))

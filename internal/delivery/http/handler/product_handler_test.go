@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -16,8 +17,26 @@ import (
 	"symetra-lab-backend-v2/internal/delivery/http/dto"
 	"symetra-lab-backend-v2/internal/delivery/http/handler"
 	"symetra-lab-backend-v2/internal/domain/product"
+	"symetra-lab-backend-v2/internal/domain/shopconfig"
 	productUC "symetra-lab-backend-v2/internal/usecase/product"
 )
+
+type mockShopConfigRepository struct {
+	shopconfig.Repository
+	mp  *shopconfig.MarketplacePlatform
+	err error
+}
+
+func (m *mockShopConfigRepository) GetByUserID(ctx context.Context, userID uuid.UUID) (*shopconfig.ShopConfig, error) {
+	return nil, nil
+}
+
+func (m *mockShopConfigRepository) GetActiveMarketplace(ctx context.Context, userID uuid.UUID, platformName string) (*shopconfig.MarketplacePlatform, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	return m.mp, nil
+}
 
 type mockProductRepository struct {
 	parents         map[uuid.UUID]*product.ParentProduct
@@ -242,15 +261,28 @@ func (m *mockProductRepository) GetParentTotalSold(ctx context.Context, parentID
 func TestParentProductAndVariants(t *testing.T) {
 	repo := newMockProductRepository()
 	userID := uuid.New()
+	shopCfgRepo := &mockShopConfigRepository{
+		mp: shopconfig.ReconstructMarketplacePlatform(
+			uuid.New(),
+			userID,
+			"Shopee",
+			6.5, // commission
+			2.0, // promo
+			4.0, // free shipping => total 12.5%
+			1250,
+			true,
+			time.Now(),
+		),
+	}
 
-	listUC := productUC.NewListProductsUseCase(repo)
-	getUC := productUC.NewGetProductUseCase(repo, nil, nil, nil, nil)
-	createUC := productUC.NewCreateProductUseCase(repo, nil, nil, nil, nil, nil)
-	updateUC := productUC.NewUpdateProductUseCase(repo, nil, nil, nil, nil, nil)
+	listUC := productUC.NewListProductsUseCase(repo, shopCfgRepo)
+	getUC := productUC.NewGetProductUseCase(repo, shopCfgRepo, nil, nil, nil)
+	createUC := productUC.NewCreateProductUseCase(repo, shopCfgRepo, nil, nil, nil, nil)
+	updateUC := productUC.NewUpdateProductUseCase(repo, shopCfgRepo, nil, nil, nil, nil)
 	deleteUC := productUC.NewDeleteProductUseCase(repo)
 	autoGenUC := productUC.NewAutoGenerateSKUsUseCase(repo)
 
-	h := handler.NewProductHandler(listUC, getUC, createUC, updateUC, deleteUC, autoGenUC, repo)
+	h := handler.NewProductHandler(listUC, getUC, createUC, updateUC, deleteUC, autoGenUC, repo, shopCfgRepo)
 
 	e := echo.New()
 	routerCfg := appHttp.RouterConfig{
@@ -316,6 +348,14 @@ func TestParentProductAndVariants(t *testing.T) {
 		if summary.MaxPrice != 85000 {
 			t.Errorf("expected max_price 85000, got %f", summary.MaxPrice)
 		}
+		// (35000 + 1250) / (1 - 0.125) = 41428.57 -> ceil to 50 = 41450
+		if summary.MinShopeePrice != 41450 {
+			t.Errorf("expected min_shopee_price 41450, got %f", summary.MinShopeePrice)
+		}
+		// (85000 + 1250) / (1 - 0.125) = 98571.42 -> ceil to 50 = 98600
+		if summary.MaxShopeePrice != 98600 {
+			t.Errorf("expected max_shopee_price 98600, got %f", summary.MaxShopeePrice)
+		}
 		if summary.TotalSold != 5 {
 			t.Errorf("expected total_sold 5, got %d", summary.TotalSold)
 		}
@@ -344,6 +384,52 @@ func TestParentProductAndVariants(t *testing.T) {
 		}
 		if len(resp.Data.Variants) != 2 {
 			t.Errorf("expected 2 variants, got %d", len(resp.Data.Variants))
+		}
+		for _, v := range resp.Data.Variants {
+			switch v.BaseSellingPrice {
+			case 35000:
+				if v.CostBreakdown.ShopeeRecommendedPrice != 41450 {
+					t.Errorf("expected variant ShopeeRecommendedPrice 41450, got %f", v.CostBreakdown.ShopeeRecommendedPrice)
+				}
+			case 85000:
+				if v.CostBreakdown.ShopeeRecommendedPrice != 98600 {
+					t.Errorf("expected variant ShopeeRecommendedPrice 98600, got %f", v.CostBreakdown.ShopeeRecommendedPrice)
+				}
+			}
+		}
+	})
+
+	t.Run("GET /api/v1/products should return dynamic shopee_recommended_price", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/products", nil)
+		req.Header.Set("X-User-ID", userID.String())
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected status 200, got %d (body: %s)", rec.Code, rec.Body.String())
+		}
+
+		var resp struct {
+			Success bool                          `json:"success"`
+			Data    []dto.ProductListItemResponse `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if len(resp.Data) != 2 {
+			t.Fatalf("expected 2 products, got %d", len(resp.Data))
+		}
+		for _, item := range resp.Data {
+			switch item.BaseSellingPrice {
+			case 35000:
+				if item.ShopeeRecommendedPrice != 41450 {
+					t.Errorf("expected list item shopee_recommended_price 41450, got %f", item.ShopeeRecommendedPrice)
+				}
+			case 85000:
+				if item.ShopeeRecommendedPrice != 98600 {
+					t.Errorf("expected list item shopee_recommended_price 98600, got %f", item.ShopeeRecommendedPrice)
+				}
+			}
 		}
 	})
 
@@ -402,15 +488,21 @@ func TestParentProductAndVariants(t *testing.T) {
 		if resp.Data.BaseSellingPrice != 25000.0 {
 			t.Errorf("expected base_selling_price 25000, got %f", resp.Data.BaseSellingPrice)
 		}
+		// (25000 + 1250) / (1 - 0.125) = 26250 / 0.875 = 30000
+		if resp.Data.CostBreakdown.ShopeeRecommendedPrice != 30000.0 {
+			t.Errorf("expected created variant shopee_recommended_price 30000, got %f", resp.Data.CostBreakdown.ShopeeRecommendedPrice)
+		}
 		createdVariantID = resp.Data.ID
 	})
 
 	t.Run("PUT /api/v1/products/variants/:variant_id should update variant specifications", func(t *testing.T) {
 		updatedName := "Miniature V2"
 		updatedWeight := 28.0
+		updatedPrice := 40000.0
 		payload := dto.UpdateVariantRequest{
 			VariantName:        &updatedName,
 			DefaultWeightGrams: &updatedWeight,
+			BaseSellingPrice:   &updatedPrice,
 		}
 		body, _ := json.Marshal(payload)
 		req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/products/variants/%s", createdVariantID), bytes.NewReader(body))
@@ -436,6 +528,10 @@ func TestParentProductAndVariants(t *testing.T) {
 		}
 		if resp.Data.DefaultWeightGrams != 28.0 {
 			t.Errorf("expected updated default_weight_grams 28.0, got %f", resp.Data.DefaultWeightGrams)
+		}
+		// (40000 + 1250) / (1 - 0.125) = 41250 / 0.875 = 47142.85 -> ceil to 50 = 47150
+		if resp.Data.CostBreakdown.ShopeeRecommendedPrice != 47150.0 {
+			t.Errorf("expected updated variant shopee_recommended_price 47150, got %f", resp.Data.CostBreakdown.ShopeeRecommendedPrice)
 		}
 	})
 
@@ -466,14 +562,14 @@ func TestCreateParentProduct(t *testing.T) {
 	repo := newMockProductRepository()
 	userID := uuid.New()
 
-	listUC := productUC.NewListProductsUseCase(repo)
+	listUC := productUC.NewListProductsUseCase(repo, nil)
 	getUC := productUC.NewGetProductUseCase(repo, nil, nil, nil, nil)
 	createUC := productUC.NewCreateProductUseCase(repo, nil, nil, nil, nil, nil)
 	updateUC := productUC.NewUpdateProductUseCase(repo, nil, nil, nil, nil, nil)
 	deleteUC := productUC.NewDeleteProductUseCase(repo)
 	autoGenUC := productUC.NewAutoGenerateSKUsUseCase(repo)
 
-	h := handler.NewProductHandler(listUC, getUC, createUC, updateUC, deleteUC, autoGenUC, repo)
+	h := handler.NewProductHandler(listUC, getUC, createUC, updateUC, deleteUC, autoGenUC, repo, nil)
 
 	e := echo.New()
 	routerCfg := appHttp.RouterConfig{
@@ -573,5 +669,56 @@ func TestCreateParentProduct(t *testing.T) {
 			t.Fatalf("expected status 400 for empty name, got %d", rec.Code)
 		}
 	})
+}
+
+func TestParentProduct_ZeroVariants_ShopeePriceZero(t *testing.T) {
+	repo := newMockProductRepository()
+	userID := uuid.New()
+	shopCfgRepo := &mockShopConfigRepository{
+		mp: shopconfig.ReconstructMarketplacePlatform(
+			uuid.New(), userID, "Shopee", 6.5, 2.0, 4.0, 1250, true, time.Now(),
+		),
+	}
+
+	parent, _ := product.NewParentProduct(userID, "Empty Product", "PAR-EMPTY", nil, nil, nil, nil)
+	_ = repo.CreateParent(context.Background(), parent)
+
+	h := handler.NewProductHandler(
+		productUC.NewListProductsUseCase(repo, shopCfgRepo),
+		productUC.NewGetProductUseCase(repo, shopCfgRepo, nil, nil, nil),
+		productUC.NewCreateProductUseCase(repo, shopCfgRepo, nil, nil, nil, nil),
+		productUC.NewUpdateProductUseCase(repo, shopCfgRepo, nil, nil, nil, nil),
+		productUC.NewDeleteProductUseCase(repo),
+		productUC.NewAutoGenerateSKUsUseCase(repo),
+		repo,
+		shopCfgRepo,
+	)
+
+	e := echo.New()
+	appHttp.SetupRouter(e, appHttp.RouterConfig{ProductHandler: h})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/parent-products", nil)
+	req.Header.Set("X-User-ID", userID.String())
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+
+	var resp struct {
+		Success bool                               `json:"success"`
+		Data    []dto.ParentProductSummaryResponse `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if len(resp.Data) != 1 {
+		t.Fatalf("expected 1 summary, got %d", len(resp.Data))
+	}
+	if resp.Data[0].MinShopeePrice != 0 || resp.Data[0].MaxShopeePrice != 0 {
+		t.Errorf("expected 0 shopee prices for parent with 0 variants, got min=%f max=%f",
+			resp.Data[0].MinShopeePrice, resp.Data[0].MaxShopeePrice)
+	}
 }
 

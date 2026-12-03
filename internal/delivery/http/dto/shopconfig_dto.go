@@ -55,7 +55,7 @@ type MarketplacePlatformRequest struct {
 	PromoFeePercent     float64 `json:"promo_fee_percent"`
 	FreeShippingPercent float64 `json:"free_shipping_percent"`
 	OrderFeeIDR         float64 `json:"order_fee_idr"`
-	IsActive            bool    `json:"is_active"`
+	IsActive            *bool   `json:"is_active"`
 }
 
 type UpdateMarketplacePlatformRequest struct {

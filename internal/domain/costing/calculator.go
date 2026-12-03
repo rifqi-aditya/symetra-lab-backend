@@ -25,7 +25,6 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 	// The buffer amount is isolated into EmergencyFundCost below so it can be
 	// allocated to the dedicated Kas Cadangan Risiko cash account.
 	filamentCost := 0.0
-	emergencyFundCost := 0.0
 	if input.DefaultWeightGrams > 0 {
 		costPerGram := input.CustomRatePerGram
 		if costPerGram <= 0 {
@@ -50,15 +49,12 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 		}
 		// Base filament cost (pure material, no buffer).
 		filamentCost = input.DefaultWeightGrams * costPerGram
-		// Emergency fund = isolated failure buffer amount.
-		emergencyFundCost = filamentCost * (cfg.FailureBufferPercent / 100.0)
 	}
 
-	// 2. Hardware / Components Cost
+	// 2. Hardware / Components Cost (pure base cost, no separate markup)
 	hardwareCost := 0.0
 	for _, c := range input.Components {
-		markup := 1.0 + (c.MarkupPercent / 100.0)
-		hardwareCost += (c.PricePerUnit * c.Quantity) * markup
+		hardwareCost += c.PricePerUnit * c.Quantity
 	}
 
 	// 3. Packaging Cost
@@ -113,40 +109,35 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 		maintenanceCost = RoundTwo(depreciationCost * 0.5)
 	}
 
-	// 5. Base HPP
-	baseHPP := filamentCost + emergencyFundCost + hardwareCost + packagingCost + electricityCost + depreciationCost + maintenanceCost
+	// 5. Base HPP & Failure Buffer (aligned with Frontend: buffer on print costs; components subject to margin; packaging excluded from margin)
+	printBase := filamentCost + electricityCost + depreciationCost + maintenanceCost
+	emergencyFundCost := printBase * (cfg.FailureBufferPercent / 100.0)
+	hppMarginable := printBase + emergencyFundCost + hardwareCost
+	baseHPP := hppMarginable + packagingCost
 	if baseHPP == 0 && input.BaseHPP > 0 {
 		baseHPP = input.BaseHPP
+		hppMarginable = baseHPP
 	}
 
-	// 6. Target Profit & Selling Price
+	// 6. Target Profit & Selling Price (Gross Margin on print+buffer+components, packaging added without margin)
 	marginPercent := input.TargetMarginPercent
 	if marginPercent <= 0 {
 		marginPercent = 30
 	}
-	targetProfit := baseHPP * (float64(marginPercent) / 100.0)
-	baseSellingPrice := baseHPP + targetProfit
+	effectiveMargin := float64(marginPercent)
+	if effectiveMargin >= 100 {
+		effectiveMargin = 99
+	}
+	rawSellingPrice := (hppMarginable / (1.0 - effectiveMargin/100.0)) + packagingCost
+	baseSellingPrice := math.Ceil(rawSellingPrice/50.0) * 50.0
+	targetProfit := baseSellingPrice - baseHPP
 	if input.BaseSellingPrice > 0 && input.BaseSellingPrice > baseHPP {
 		baseSellingPrice = input.BaseSellingPrice
 		targetProfit = baseSellingPrice - baseHPP
 	}
 
 	// 7. Shopee Recommended Price
-	totalFeePercent := 0.14
-	flatFee := 1250.0
-	mp := input.Marketplace
-	if mp != nil && mp.IsActive {
-		pFees := (mp.CommissionPercent + mp.PromoFeePercent + mp.FreeShippingPercent) / 100.0
-		if pFees > 0 && pFees < 0.9 {
-			totalFeePercent = pFees
-		}
-		if mp.OrderFeeIDR > 0 {
-			flatFee = mp.OrderFeeIDR
-		}
-	}
-
-	shopeeRecommended := (baseSellingPrice + flatFee) / (1.0 - totalFeePercent)
-	shopeeRecommended = math.Ceil(shopeeRecommended/100.0) * 100.0
+	shopeeRecommended := CalculateShopeePrice(baseSellingPrice, input.Marketplace)
 
 	return ProductCostBreakdown{
 		FilamentCost:           RoundTwo(filamentCost),
@@ -162,4 +153,27 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 		BaseSellingPrice:       RoundTwo(baseSellingPrice),
 		ShopeeRecommendedPrice: RoundTwo(shopeeRecommended),
 	}
+}
+
+// CalculateShopeePrice grosses up a base selling price with active Shopee fees
+// and rounds up to the nearest Rp 50.
+func CalculateShopeePrice(baseSellingPrice float64, mp *MarketplacePlatformInput) float64 {
+	if baseSellingPrice <= 0 {
+		return 0
+	}
+
+	totalFeePercent := 0.14
+	flatFee := 1250.0
+	if mp != nil && mp.IsActive {
+		pFees := (mp.CommissionPercent + mp.PromoFeePercent + mp.FreeShippingPercent) / 100.0
+		if pFees >= 0 && pFees < 0.9 {
+			totalFeePercent = pFees
+		}
+		if mp.OrderFeeIDR >= 0 {
+			flatFee = mp.OrderFeeIDR
+		}
+	}
+
+	raw := (baseSellingPrice + flatFee) / (1.0 - totalFeePercent)
+	return RoundTwo(math.Ceil(raw/50.0) * 50.0)
 }

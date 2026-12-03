@@ -45,7 +45,7 @@ func wireProductModule(db *gorm.DB, cfg *config.Config) *ProductModule {
 	componentRepo := postgresRepo.NewComponentRepository(db)
 	packagingRepo := postgresRepo.NewPackagingRepository(db)
 
-	listProductsUC := productUC.NewListProductsUseCase(productRepo)
+	listProductsUC := productUC.NewListProductsUseCase(productRepo, shopConfigRepo)
 	getProductUC := productUC.NewGetProductUseCase(productRepo, shopConfigRepo, machineRepo, componentRepo, packagingRepo)
 	createProductUC := productUC.NewCreateProductUseCase(productRepo, shopConfigRepo, machineRepo, componentRepo, packagingRepo, categoryRepo)
 	updateProductUC := productUC.NewUpdateProductUseCase(productRepo, shopConfigRepo, machineRepo, componentRepo, packagingRepo, categoryRepo)
@@ -113,6 +113,7 @@ func wireProductModule(db *gorm.DB, cfg *config.Config) *ProductModule {
 		deleteProductUC,
 		autoGenSKUUC,
 		productRepo,
+		shopConfigRepo,
 	)
 	categoryHandler := handler.NewCategoryHandler(
 		listCategoriesUC,

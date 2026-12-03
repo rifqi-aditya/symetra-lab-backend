@@ -385,7 +385,6 @@ func (r *ShopeeRepository) FindOrders(ctx context.Context, status, carrier, sear
 
 type costingContextCache struct {
 	compPrices    map[uuid.UUID]float64
-	compMarkups   map[uuid.UUID]float64
 	packUnitCosts map[uuid.UUID]float64
 	machines      map[uuid.UUID]machineGORM
 	defaultMach   *machineGORM
@@ -395,7 +394,6 @@ type costingContextCache struct {
 func loadCostingContextCache(tx *gorm.DB) *costingContextCache {
 	cache := &costingContextCache{
 		compPrices:    make(map[uuid.UUID]float64),
-		compMarkups:   make(map[uuid.UUID]float64),
 		packUnitCosts: make(map[uuid.UUID]float64),
 		machines:      make(map[uuid.UUID]machineGORM),
 	}
@@ -403,7 +401,6 @@ func loadCostingContextCache(tx *gorm.DB) *costingContextCache {
 	if err := tx.Find(&comps).Error; err == nil {
 		for _, c := range comps {
 			cache.compPrices[c.ID] = c.PricePerUnit
-			cache.compMarkups[c.ID] = c.DefaultMarkupPercent
 		}
 	}
 	var packs []packagingItemGORM
@@ -445,25 +442,20 @@ func computeItemCostsFromProductWithCache(tx *gorm.DB, prod *productGORM, qty in
 	var compInputs []costing.ComponentCostInput
 	for _, c := range prod.Components {
 		price := 0.0
-		markup := 0.0
 		if c.ComponentID != nil {
 			if cp, ok := cache.compPrices[*c.ComponentID]; ok {
 				price = cp
-				markup = cache.compMarkups[*c.ComponentID]
 			} else {
 				var comp componentGORM
 				if err := tx.Where("id = ?", *c.ComponentID).First(&comp).Error; err == nil {
 					price = comp.PricePerUnit
-					markup = comp.DefaultMarkupPercent
 					cache.compPrices[*c.ComponentID] = price
-					cache.compMarkups[*c.ComponentID] = markup
 				}
 			}
 		}
 		compInputs = append(compInputs, costing.ComponentCostInput{
-			PricePerUnit:  price,
-			Quantity:      c.Quantity,
-			MarkupPercent: markup,
+			PricePerUnit: price,
+			Quantity:     c.Quantity,
 		})
 	}
 
