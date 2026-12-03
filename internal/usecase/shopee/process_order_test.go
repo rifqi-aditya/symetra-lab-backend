@@ -288,3 +288,76 @@ func TestProcessShopeeOrderUseCase_Execute(t *testing.T) {
 	}
 }
 
+func TestProcessShopeeOrderUseCase_SkipsUnpaidAndNeverPaidCancelled(t *testing.T) {
+	pRepo := &mockProductRepo{
+		bySKU: make(map[string]*product.Product),
+		byID:  make(map[uuid.UUID]*product.Product),
+	}
+	costCalc := usecaseProduct.NewCostCalculator(nil, nil, nil, nil)
+
+	t.Run("skips UNPAID order without saving to repository", func(t *testing.T) {
+		sRepo := &mockShopeeRepo{orders: make(map[string]*shopee.ShopeeOrder)}
+		skuMatcher := usecaseProduct.NewSKUMatcher(pRepo, costCalc, sRepo)
+		uc := usecaseShopee.NewProcessShopeeOrderUseCase(sRepo, skuMatcher, nil)
+
+		ord := shopee.ReconstructOrder(
+			"261203UNPAID01", 12345, "UNPAID", 1, "buyer1", "",
+			0, nil, "", "", 50000, "", 0, 0, 0,
+			nil, nil, time.Now(), time.Now(),
+		)
+
+		if err := uc.Execute(context.Background(), ord, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if sRepo.orders["261203UNPAID01"] != nil {
+			t.Errorf("expected UNPAID order NOT to be saved")
+		}
+	})
+
+	t.Run("skips CANCELLED order that was never saved (never paid)", func(t *testing.T) {
+		sRepo := &mockShopeeRepo{orders: make(map[string]*shopee.ShopeeOrder)}
+		skuMatcher := usecaseProduct.NewSKUMatcher(pRepo, costCalc, sRepo)
+		uc := usecaseShopee.NewProcessShopeeOrderUseCase(sRepo, skuMatcher, nil)
+
+		ord := shopee.ReconstructOrder(
+			"261203CANCELNEW", 12345, "CANCELLED", 1, "buyer1", "",
+			0, nil, "", "", 50000, "Expired unpaid", 0, 0, 0,
+			nil, nil, time.Now(), time.Now(),
+		)
+
+		if err := uc.Execute(context.Background(), ord, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if sRepo.orders["261203CANCELNEW"] != nil {
+			t.Errorf("expected never-paid CANCELLED order NOT to be saved")
+		}
+	})
+
+	t.Run("updates CANCELLED order if it already exists in DB (was previously paid)", func(t *testing.T) {
+		existing := shopee.ReconstructOrder(
+			"261203PAIDTHEN", 12345, "READY_TO_SHIP", 1, "buyer1", "",
+			0, nil, "", "", 50000, "", 0, 0, 1700000000,
+			nil, nil, time.Now(), time.Now(),
+		)
+		sRepo := &mockShopeeRepo{
+			orders: map[string]*shopee.ShopeeOrder{"261203PAIDTHEN": existing},
+		}
+		skuMatcher := usecaseProduct.NewSKUMatcher(pRepo, costCalc, sRepo)
+		uc := usecaseShopee.NewProcessShopeeOrderUseCase(sRepo, skuMatcher, nil)
+
+		cancelled := shopee.ReconstructOrder(
+			"261203PAIDTHEN", 12345, "CANCELLED", 1, "buyer1", "",
+			0, nil, "", "", 50000, "Buyer requested", 0, 0, 1700000000,
+			nil, nil, time.Now(), time.Now(),
+		)
+
+		if err := uc.Execute(context.Background(), cancelled, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		saved := sRepo.orders["261203PAIDTHEN"]
+		if saved == nil || saved.OrderStatus() != "CANCELLED" {
+			t.Errorf("expected existing paid order to be updated to CANCELLED, got %v", saved)
+		}
+	})
+}
+

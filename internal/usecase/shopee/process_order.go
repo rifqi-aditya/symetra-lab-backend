@@ -41,6 +41,9 @@ func (uc *ProcessShopeeOrderUseCase) Execute(
 	if order == nil {
 		return nil
 	}
+	if order.OrderStatus() == "UNPAID" {
+		return nil
+	}
 
 	// 1. Calculate items total price from the store perspective
 	var itemsTotal float64
@@ -58,6 +61,9 @@ func (uc *ProcessShopeeOrderUseCase) Execute(
 	isRefunded := false
 
 	existingOrder, _ := uc.repo.FindOrder(ctx, order.OrderSN())
+	if (order.OrderStatus() == "CANCELLED" || order.OrderStatus() == "IN_CANCEL") && existingOrder == nil {
+		return nil
+	}
 
 	if order.Escrow() != nil && order.Escrow().FinancialStatus() == "REFUNDED" {
 		isRefunded = true

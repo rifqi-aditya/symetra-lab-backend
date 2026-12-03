@@ -263,6 +263,14 @@ func (uc *ShopeeUseCases) SyncShopeeOrders(ctx context.Context) (int, error) {
 		}
 
 		for _, o := range detailResp.Response.OrderList {
+			if o.OrderStatus == "UNPAID" {
+				continue
+			}
+			if o.OrderStatus == "CANCELLED" || o.OrderStatus == "IN_CANCEL" {
+				if existing, _ := uc.repo.FindOrder(ctx, o.OrderSN); existing == nil {
+					continue
+				}
+			}
 			items := make([]shopee.ShopeeOrderItem, len(o.ItemList))
 			for j, it := range o.ItemList {
 				items[j] = shopee.ReconstructOrderItem(
@@ -433,6 +441,14 @@ func (uc *ShopeeUseCases) SyncSingleOrder(ctx context.Context, shopID uint64, or
 	}
 
 	o := detailResp.Response.OrderList[0]
+	if o.OrderStatus == "UNPAID" {
+		return nil, nil
+	}
+	if o.OrderStatus == "CANCELLED" || o.OrderStatus == "IN_CANCEL" {
+		if existing, _ := uc.repo.FindOrder(ctx, o.OrderSN); existing == nil {
+			return nil, nil
+		}
+	}
 	items := make([]shopee.ShopeeOrderItem, len(o.ItemList))
 	for j, it := range o.ItemList {
 		items[j] = shopee.ReconstructOrderItem(
