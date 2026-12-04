@@ -531,10 +531,10 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 				JOIN orders o2 ON o2.id = oi.order_id
 				WHERE o2.status NOT IN ('CANCELLED', 'UNPAID') AND oi.mapping_status = 'UNMAPPED'
 			), 0) AS unmapped_items_count,
-			COALESCE(COUNT(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN 1 END), 0) AS pending_orders_count,
-			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS pending_gross_sales,
-			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
-			COALESCE(SUM(CASE WHEN payment_status != 'PAID' AND channel = 'SHOPEE' THEN net_profit ELSE 0 END), 0) AS pending_net_profit
+			COALESCE(COUNT(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN 1 END), 0) AS pending_orders_count,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS pending_gross_sales,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN net_profit ELSE 0 END), 0) AS pending_net_profit
 		FROM orders
 		WHERE status NOT IN ('CANCELLED', 'UNPAID')
 		  AND (? = 'ALL' OR channel = ?)

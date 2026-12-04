@@ -83,10 +83,10 @@ func (r *DashboardRepository) GetOverview(ctx context.Context) (*dashboard.Dashb
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') THEN net_profit ELSE 0 END), 0) AS total_profit,
 			COUNT(CASE WHEN status NOT IN ('COMPLETED', 'CANCELLED', 'DELIVERED', 'UNPAID') THEN 1 END) AS active_orders_count,
 
-			COUNT(CASE WHEN status IN ('QUEUED', 'PROCESSED', 'PENDING') THEN 1 END) AS queued_orders_count,
-			COUNT(CASE WHEN status IN ('PRINTING', 'IN_PRODUCTION') THEN 1 END) AS printing_orders_count,
-			COUNT(CASE WHEN status IN ('READY_TO_SHIP', 'DONE') THEN 1 END) AS ready_to_ship_orders_count,
-			COUNT(CASE WHEN status IN ('SHIPPED', 'TO_CONFIRM_RECEIVE') THEN 1 END) AS shipped_orders_count,
+			COUNT(CASE WHEN status IN ('PENDING', 'QUEUED', 'READY_TO_SHIP', 'UNPAID') THEN 1 END) AS queued_orders_count,
+			COUNT(CASE WHEN status IN ('PROCESSED', 'PRINTING', 'IN_PRODUCTION') THEN 1 END) AS printing_orders_count,
+			COUNT(CASE WHEN status = 'SHIPPED' THEN 1 END) AS ready_to_ship_orders_count,
+			COUNT(CASE WHEN status IN ('DONE', 'DELIVERED', 'COMPLETED', 'TO_CONFIRM_RECEIVE') THEN 1 END) AS shipped_orders_count,
 
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN gross_amount ELSE 0 END), 0) AS today_revenue,
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN net_profit ELSE 0 END), 0) AS today_profit,
@@ -98,8 +98,8 @@ func (r *DashboardRepository) GetOverview(ctx context.Context) (*dashboard.Dashb
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN gross_amount ELSE 0 END), 0) AS last_month_revenue,
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN net_profit ELSE 0 END), 0) AS last_month_profit,
 
-			COALESCE(SUM(CASE WHEN channel = 'SHOPEE' AND payment_status != 'PAID' AND status NOT IN ('CANCELLED', 'COMPLETED', 'UNPAID') THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
-			COUNT(CASE WHEN channel = 'SHOPEE' AND payment_status != 'PAID' AND status NOT IN ('CANCELLED', 'COMPLETED', 'UNPAID') THEN 1 END) AS pending_escrow_orders_count
+			COALESCE(SUM(CASE WHEN channel = 'SHOPEE' AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
+			COUNT(CASE WHEN channel = 'SHOPEE' AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN 1 END) AS pending_escrow_orders_count
 		FROM orders;
 	`
 	if err := r.db.WithContext(ctx).Raw(kpiQuery,
