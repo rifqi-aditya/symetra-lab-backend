@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,22 +17,7 @@ import (
 	"symetra-lab-backend-v2/internal/domain/shopee"
 )
 
-type shopGORM struct {
-	ID                    uint64    `gorm:"column:id;primaryKey;autoIncrement"`
-	ShopID                uint64    `gorm:"column:shop_id;uniqueIndex;not null"`
-	ShopName              string    `gorm:"column:shop_name"`
-	Region                string    `gorm:"column:region"`
-	AccessToken           string    `gorm:"column:access_token;not null"`
-	RefreshToken          string    `gorm:"column:refresh_token;not null"`
-	AccessTokenExpiresAt  time.Time `gorm:"column:access_token_expires_at"`
-	RefreshTokenExpiresAt time.Time `gorm:"column:refresh_token_expires_at"`
-	CreatedAt             time.Time `gorm:"column:created_at"`
-	UpdatedAt             time.Time `gorm:"column:updated_at"`
-}
-
-func (shopGORM) TableName() string {
-	return "shops"
-}
+const marketplacePlatformShopee = "SHOPEE"
 
 type shopeeOrderMarketplaceGORM struct {
 	OrderID                  uuid.UUID  `gorm:"column:order_id;primaryKey;type:uuid"`
@@ -120,13 +106,14 @@ func NewShopeeRepository(db *gorm.DB) *ShopeeRepository {
 	return &ShopeeRepository{db: db}
 }
 
-func mapShopGORMToDomain(s *shopGORM) *shopee.ShopeeShop {
+func mapShopGORMToDomain(s *marketplaceShopGORM) *shopee.ShopeeShop {
 	if s == nil {
 		return nil
 	}
+	shopID, _ := strconv.ParseUint(s.ExternalShopID, 10, 64)
 	return shopee.ReconstructShop(
 		s.ID,
-		s.ShopID,
+		shopID,
 		s.ShopName,
 		s.Region,
 		s.AccessToken,
@@ -272,8 +259,10 @@ func mapShopeeUnifiedOrderGORMToDomain(o *shopeeUnifiedOrderGORM) *shopee.Shopee
 }
 
 func (r *ShopeeRepository) FindShop(ctx context.Context, shopID uint64) (*shopee.ShopeeShop, error) {
-	var s shopGORM
-	if err := r.db.WithContext(ctx).Where("shop_id = ?", shopID).First(&s).Error; err != nil {
+	var s marketplaceShopGORM
+	if err := r.db.WithContext(ctx).
+		Where("platform = ? AND external_shop_id = ?", marketplacePlatformShopee, strconv.FormatUint(shopID, 10)).
+		First(&s).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, shopee.ErrShopNotFound
 		}
@@ -283,8 +272,11 @@ func (r *ShopeeRepository) FindShop(ctx context.Context, shopID uint64) (*shopee
 }
 
 func (r *ShopeeRepository) FindDefaultShop(ctx context.Context) (*shopee.ShopeeShop, error) {
-	var s shopGORM
-	if err := r.db.WithContext(ctx).First(&s).Error; err != nil {
+	var s marketplaceShopGORM
+	if err := r.db.WithContext(ctx).
+		Where("platform = ?", marketplacePlatformShopee).
+		Order("id ASC").
+		First(&s).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, shopee.ErrShopNotFound
 		}
@@ -294,8 +286,11 @@ func (r *ShopeeRepository) FindDefaultShop(ctx context.Context) (*shopee.ShopeeS
 }
 
 func (r *ShopeeRepository) FindAllShops(ctx context.Context) ([]*shopee.ShopeeShop, error) {
-	var list []shopGORM
-	if err := r.db.WithContext(ctx).Find(&list).Error; err != nil {
+	var list []marketplaceShopGORM
+	if err := r.db.WithContext(ctx).
+		Where("platform = ?", marketplacePlatformShopee).
+		Order("id ASC").
+		Find(&list).Error; err != nil {
 		return nil, err
 	}
 	results := make([]*shopee.ShopeeShop, len(list))
@@ -306,34 +301,28 @@ func (r *ShopeeRepository) FindAllShops(ctx context.Context) ([]*shopee.ShopeeSh
 }
 
 func (r *ShopeeRepository) SaveShop(ctx context.Context, s *shopee.ShopeeShop) error {
-	var existing shopGORM
-	err := r.db.WithContext(ctx).Where("shop_id = ?", s.ShopID()).First(&existing).Error
-	if err == nil {
-		return r.db.WithContext(ctx).Model(&existing).Updates(map[string]interface{}{
-			"access_token":             s.AccessToken(),
-			"refresh_token":            s.RefreshToken(),
-			"access_token_expires_at":  s.AccessTokenExpiresAt(),
-			"refresh_token_expires_at": s.RefreshTokenExpiresAt(),
-			"updated_at":               time.Now(),
-		}).Error
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-
-	record := shopGORM{
-		ShopID:                s.ShopID(),
+	now := time.Now()
+	record := marketplaceShopGORM{
+		Platform:              marketplacePlatformShopee,
+		ExternalShopID:        strconv.FormatUint(s.ShopID(), 10),
 		ShopName:              s.ShopName(),
 		Region:                s.Region(),
 		AccessToken:           s.AccessToken(),
 		RefreshToken:          s.RefreshToken(),
 		AccessTokenExpiresAt:  s.AccessTokenExpiresAt(),
 		RefreshTokenExpiresAt: s.RefreshTokenExpiresAt(),
-		CreatedAt:             time.Now(),
-		UpdatedAt:             time.Now(),
+		Metadata:              "{}",
+		CreatedAt:             now,
+		UpdatedAt:             now,
 	}
 
-	return r.db.WithContext(ctx).Create(&record).Error
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "platform"}, {Name: "external_shop_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"access_token", "refresh_token", "access_token_expires_at",
+			"refresh_token_expires_at", "updated_at",
+		}),
+	}).Create(&record).Error
 }
 
 func (r *ShopeeRepository) FindOrder(ctx context.Context, orderSN string) (*shopee.ShopeeOrder, error) {
