@@ -367,8 +367,7 @@ func (p *Product) DesignLink() *string {
 	return nil
 }
 
-// PackagingPresetID & PackingFeeIDR & TimesOrdered compatibility stubs
-func (p *Product) PackagingPresetID() *uuid.UUID { return nil }
+// PackingFeeIDR & TimesOrdered compatibility stubs
 func (p *Product) PackingFeeIDR() int            { return 0 }
 func (p *Product) TimesOrdered() int             { return 0 }
 

@@ -59,9 +59,7 @@ func Calculate(input CalculationInput) ProductCostBreakdown {
 
 	// 3. Packaging Cost
 	packagingCost := 0.0
-	if input.HasPackagingPreset && input.PackagingPresetTotal > 0 {
-		packagingCost = input.PackagingPresetTotal
-	} else if len(input.PackagingItems) > 0 {
+	if len(input.PackagingItems) > 0 {
 		for _, pi := range input.PackagingItems {
 			packagingCost += pi.UnitCost * pi.QuantityUsed
 		}

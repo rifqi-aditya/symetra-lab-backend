@@ -26,33 +26,6 @@ func (packagingItemGORM) TableName() string {
 	return "packaging_items"
 }
 
-type packagingPresetItemGORM struct {
-	ID              uuid.UUID          `gorm:"column:id;primaryKey;type:uuid"`
-	PresetID        uuid.UUID          `gorm:"column:preset_id;type:uuid"`
-	PackagingItemID uuid.UUID          `gorm:"column:packaging_item_id;type:uuid"`
-	QuantityUsed    float64            `gorm:"column:quantity_used"`
-	PackagingItem   *packagingItemGORM `gorm:"foreignKey:PackagingItemID"`
-	CreatedAt       time.Time          `gorm:"column:created_at"`
-}
-
-func (packagingPresetItemGORM) TableName() string {
-	return "packaging_preset_items"
-}
-
-type packagingPresetGORM struct {
-	ID          uuid.UUID                 `gorm:"column:id;primaryKey;type:uuid"`
-	UserID      uuid.UUID                 `gorm:"column:user_id;type:uuid"`
-	Name        string                    `gorm:"column:name"`
-	Description *string                   `gorm:"column:description"`
-	Items       []packagingPresetItemGORM `gorm:"foreignKey:PresetID"`
-	CreatedAt   time.Time                 `gorm:"column:created_at"`
-	UpdatedAt   time.Time                 `gorm:"column:updated_at"`
-}
-
-func (packagingPresetGORM) TableName() string {
-	return "packaging_presets"
-}
-
 type PackagingRepository struct {
 	db *gorm.DB
 }
@@ -135,24 +108,4 @@ func (r *PackagingRepository) Delete(ctx context.Context, userID, id uuid.UUID, 
 		}
 	}
 	return r.db.WithContext(ctx).Where("id = ?", id).Delete(&packagingItemGORM{}).Error
-}
-
-func (r *PackagingRepository) FindAllPresets(ctx context.Context, userID uuid.UUID) ([]*packaging.PackagingPreset, error) {
-	return []*packaging.PackagingPreset{}, nil
-}
-
-func (r *PackagingRepository) FindPresetByID(ctx context.Context, userID, id uuid.UUID) (*packaging.PackagingPreset, error) {
-	return nil, nil
-}
-
-func (r *PackagingRepository) CreatePreset(ctx context.Context, p *packaging.PackagingPreset) error {
-	return nil
-}
-
-func (r *PackagingRepository) UpdatePreset(ctx context.Context, p *packaging.PackagingPreset) error {
-	return nil
-}
-
-func (r *PackagingRepository) DeletePreset(ctx context.Context, userID, id uuid.UUID, force bool) error {
-	return nil
 }

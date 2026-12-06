@@ -11,6 +11,7 @@ import (
 	"symetra-lab-backend-v2/config"
 	domainCred "symetra-lab-backend-v2/internal/domain/marketplacecred"
 	pkgShopee "symetra-lab-backend-v2/pkg/shopee"
+	pkgTikTok "symetra-lab-backend-v2/pkg/tiktok"
 )
 
 type UseCase struct {
@@ -123,6 +124,24 @@ func (uc *UseCase) GetShopeeClient(ctx context.Context) (*pkgShopee.Client, erro
 	}
 
 	return nil, errors.New("kredensial Shopee Partner belum dikonfigurasi di database. Silakan isi melalui tombol Kredensial API di halaman Marketplace")
+}
+
+// GetTikTokClient membuat client TikTok Shop (Tokopedia). Prioritas:
+// 1. Kredensial aktif di DB (platform TIKTOK, lalu TOKOPEDIA); partner_id = app_key, partner_key = app_secret
+// 2. Fallback env: TIKTOK_APP_KEY, TIKTOK_APP_SECRET, TIKTOK_REDIRECT_URL
+func (uc *UseCase) GetTikTokClient(ctx context.Context) (*pkgTikTok.Client, error) {
+	for _, p := range []domainCred.Platform{domainCred.PlatformTikTok, domainCred.PlatformTokopedia} {
+		cred, err := uc.repo.FindByPlatform(ctx, p)
+		if err == nil && cred != nil && cred.PartnerID() != "" && cred.PartnerKey() != "" {
+			return pkgTikTok.NewClient(cred.PartnerID(), cred.PartnerKey(), cred.RedirectURL()), nil
+		}
+	}
+
+	if uc.cfg != nil && uc.cfg.TikTokAppKey != "" && uc.cfg.TikTokAppSecret != "" {
+		return pkgTikTok.NewClient(uc.cfg.TikTokAppKey, uc.cfg.TikTokAppSecret, uc.cfg.TikTokRedirectURL), nil
+	}
+
+	return nil, errors.New("kredensial TikTok Shop (app key/secret) belum dikonfigurasi")
 }
 
 // GetShopeePushKey mengembalikan PushKey aktif (atau fallback ke PartnerKey) dari database

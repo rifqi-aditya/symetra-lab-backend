@@ -122,16 +122,6 @@ func (uc *GetProductUseCase) buildDetailOutput(ctx context.Context, userID uuid.
 		})
 	}
 
-	// Preset
-	hasPreset := false
-	presetTotal := 0.0
-	if p.PackagingPresetID() != nil {
-		if preset, err := uc.packagingRepo.FindPresetByID(ctx, userID, *p.PackagingPresetID()); err == nil && preset != nil {
-			hasPreset = true
-			presetTotal = preset.TotalCost()
-		}
-	}
-
 	cb := costing.Calculate(costing.CalculationInput{
 		MaterialType:          p.MaterialType(),
 		DefaultWeightGrams:    p.DefaultWeightGrams(),
@@ -143,8 +133,6 @@ func (uc *GetProductUseCase) buildDetailOutput(ctx context.Context, userID uuid.
 		BaseSellingPrice:      p.BaseSellingPrice(),
 		Components:            compInputs,
 		PackagingItems:        pkgInputs,
-		HasPackagingPreset:    hasPreset,
-		PackagingPresetTotal:  presetTotal,
 		Machine:               machInput,
 		ShopConfig:            sCfgInput,
 		Marketplace:           mpInput,

@@ -102,6 +102,7 @@ func InitEchoApp() (*echo.Echo, *config.Config, error) {
 		ComponentHandler:  productMod.ComponentHandler,
 		PackagingHandler:  productMod.PackagingHandler,
 		ShopeeHandler:          marketplaceMod.ShopeeHandler,
+		TikTokHandler:          marketplaceMod.TikTokHandler,
 		MarketplaceCredHandler: marketplaceMod.MarketplaceCredHandler,
 		ShopConfigHandler:      productMod.ShopConfigHandler,
 		FinanceHandler:    financeMod.FinanceHandler,

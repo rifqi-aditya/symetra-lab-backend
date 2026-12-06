@@ -10,11 +10,13 @@ import (
 	marketplacecredUC "symetra-lab-backend-v2/internal/usecase/marketplacecred"
 	productUC "symetra-lab-backend-v2/internal/usecase/product"
 	shopeeUC "symetra-lab-backend-v2/internal/usecase/shopee"
+	tiktokUC "symetra-lab-backend-v2/internal/usecase/tiktok"
 	pkgShopee "symetra-lab-backend-v2/pkg/shopee"
 )
 
 type MarketplaceModule struct {
 	ShopeeHandler          *handler.ShopeeHandler
+	TikTokHandler          *handler.TikTokHandler
 	MarketplaceCredHandler *handler.MarketplaceCredHandler
 	ShopeeUseCases         *shopeeUC.ShopeeUseCases
 	MarketplaceCredUseCase *marketplacecredUC.UseCase
@@ -77,8 +79,12 @@ func wireMarketplaceModule(
 	shopeeHandler := handler.NewShopeeHandler(cfg, shopeeUseCases)
 	shopeeHandler.WithCredUseCase(credUC)
 
+	tiktokUseCases := tiktokUC.NewTikTokUseCases(postgresRepo.NewTikTokRepository(db), credUC)
+	tiktokHandler := handler.NewTikTokHandler(cfg, tiktokUseCases)
+
 	return &MarketplaceModule{
 		ShopeeHandler:          shopeeHandler,
+		TikTokHandler:          tiktokHandler,
 		MarketplaceCredHandler: credHandler,
 		ShopeeUseCases:         shopeeUseCases,
 		MarketplaceCredUseCase: credUC,

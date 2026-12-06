@@ -93,11 +93,6 @@ func wireProductModule(db *gorm.DB, cfg *config.Config) *ProductModule {
 	updatePackagingUC := packagingUC.NewUpdatePackagingItemUseCase(packagingRepo)
 	deletePackagingUC := packagingUC.NewDeletePackagingItemUseCase(packagingRepo)
 
-	listPresetsUC := packagingUC.NewListPackagingPresetsUseCase(packagingRepo)
-	createPresetUC := packagingUC.NewCreatePresetUseCase(packagingRepo)
-	updatePresetUC := packagingUC.NewUpdatePresetUseCase(packagingRepo)
-	deletePresetUC := packagingUC.NewDeletePresetUseCase(packagingRepo)
-
 	getShopConfigUC := shopUC.NewGetShopConfigUseCase(shopConfigRepo)
 	updateShopConfigUC := shopUC.NewUpdateShopConfigUseCase(shopConfigRepo)
 	listMarketplacesUC := shopUC.NewListMarketplacesUseCase(shopConfigRepo)
@@ -168,10 +163,6 @@ func wireProductModule(db *gorm.DB, cfg *config.Config) *ProductModule {
 		createPackagingUC,
 		updatePackagingUC,
 		deletePackagingUC,
-		listPresetsUC,
-		createPresetUC,
-		updatePresetUC,
-		deletePresetUC,
 	)
 
 	return &ProductModule{

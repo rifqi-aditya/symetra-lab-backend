@@ -22,6 +22,7 @@ type RouterConfig struct {
 	ComponentHandler *handler.ComponentHandler
 	PackagingHandler *handler.PackagingHandler
 	ShopeeHandler    *handler.ShopeeHandler
+	TikTokHandler    *handler.TikTokHandler
 	ShopConfigHandler *handler.ShopConfigHandler
 	MarketplaceCredHandler *handler.MarketplaceCredHandler
 	FinanceHandler    *handler.FinanceHandler
@@ -91,6 +92,11 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 			api.GET("/shopee/webhook", cfg.ShopeeHandler.HandlePushWebhook)
 			api.POST("/shopee/webhook", cfg.ShopeeHandler.HandlePushWebhook)
 		}
+
+	// Public TikTok Shop / Tokopedia OAuth callback (Redirect URL di Partner Center)
+	if cfg.TikTokHandler != nil {
+		api.GET("/tokopedia/callback", cfg.TikTokHandler.HandleCallback)
+	}
 
 	// Public Auth routes
 	if cfg.AuthHandler != nil {
@@ -199,7 +205,7 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 		components.DELETE("/:id", cfg.ComponentHandler.Delete)
 	}
 
-	// Packaging Items & Presets
+	// Packaging Items
 	if cfg.PackagingHandler != nil {
 		pkgItems := protected.Group("/packaging-items")
 		pkgItems.GET("", cfg.PackagingHandler.ListPackagingItems)
@@ -207,15 +213,15 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 		pkgItems.POST("", cfg.PackagingHandler.CreatePackagingItem)
 		pkgItems.PUT("/:id", cfg.PackagingHandler.UpdatePackagingItem)
 		pkgItems.DELETE("/:id", cfg.PackagingHandler.DeletePackagingItem)
-
-		pkgPresets := protected.Group("/packaging-presets")
-		pkgPresets.GET("", cfg.PackagingHandler.ListPackagingPresets)
-		pkgPresets.POST("", cfg.PackagingHandler.CreatePackagingPreset)
-		pkgPresets.PUT("/:id", cfg.PackagingHandler.UpdatePackagingPreset)
-		pkgPresets.DELETE("/:id", cfg.PackagingHandler.DeletePackagingPreset)
 	}
 	// Shopee Integration & 7 Pos Kas Finance
 	if cfg.ShopeeHandler != nil {
+		if cfg.TikTokHandler != nil {
+			tiktokGroup := protected.Group("/tokopedia")
+			tiktokGroup.GET("/shops", cfg.TikTokHandler.ListShops)
+			tiktokGroup.POST("/shops/:shop_id/refresh", cfg.TikTokHandler.RefreshToken)
+		}
+
 		shopeeGroup := protected.Group("/shopee")
 		shopeeGroup.GET("/auth-url", cfg.ShopeeHandler.GetAuthURL)
 		shopeeGroup.GET("/shops", cfg.ShopeeHandler.ListShops)

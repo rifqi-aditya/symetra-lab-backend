@@ -50,7 +50,6 @@ type CreateProductRequest struct {
 	DefaultPrintTimeHours float64                 `json:"default_print_time_hours"`
 	PlatePrintTimeHours   *float64                `json:"plate_print_time_hours,omitempty"`
 
-	PackagingPresetID     *string                 `json:"packaging_preset_id,omitempty"`
 	BatchSize             int                     `json:"batch_size"`
 	PackingFeeIDR         int                     `json:"packing_fee_idr,omitempty"`
 	TargetMarginPercent   int                     `json:"target_margin_percent"`
@@ -76,7 +75,6 @@ type UpdateProductRequest struct {
 	DefaultPrintTimeHours *float64                 `json:"default_print_time_hours"`
 	PlatePrintTimeHours   *float64                 `json:"plate_print_time_hours,omitempty"`
 
-	PackagingPresetID     *string                  `json:"packaging_preset_id,omitempty"`
 	BatchSize             *int                     `json:"batch_size"`
 	PackingFeeIDR         *int                     `json:"packing_fee_idr,omitempty"`
 	TargetMarginPercent   *int                     `json:"target_margin_percent"`
@@ -126,7 +124,6 @@ type ProductResponse struct {
 	DefaultPrintTimeHours float64                        `json:"default_print_time_hours"`
 	PlatePrintTimeHours   float64                        `json:"plate_print_time_hours"`
 
-	PackagingPresetID     *uuid.UUID                     `json:"packaging_preset_id,omitempty"`
 	BatchSize             int                            `json:"batch_size"`
 	PackingFeeIDR         int                            `json:"packing_fee_idr,omitempty"`
 	BaseHPP               float64                        `json:"base_hpp"`
@@ -195,7 +192,6 @@ func ToProductResponse(p *product.Product, totalSold int, cb costing.ProductCost
 		MaterialType:          p.MaterialType(),
 		DefaultPrintTimeHours: p.DefaultPrintTimeHours(),
 		PlatePrintTimeHours:   plateHours,
-		PackagingPresetID:     nil,
 		BatchSize:             p.BatchSize(),
 		PackingFeeIDR:         0,
 		BaseHPP:               p.BaseHPP(),
@@ -226,7 +222,6 @@ type ProductListItemResponse struct {
 	PlateWeightGrams      float64    `json:"plate_weight_grams"`
 	DefaultPrintTimeHours float64    `json:"default_print_time_hours"`
 	PlatePrintTimeHours   float64    `json:"plate_print_time_hours"`
-	PackagingPresetID     *uuid.UUID `json:"packaging_preset_id,omitempty"`
 	BatchSize             int        `json:"batch_size"`
 	PackingFeeIDR         int        `json:"packing_fee_idr,omitempty"`
 	BaseHPP                float64    `json:"base_hpp"`
@@ -260,7 +255,6 @@ func ToProductListItemResponse(p *product.Product, totalSold int, shopeeRecommen
 		PlateWeightGrams:       plateWeight,
 		DefaultPrintTimeHours:  p.DefaultPrintTimeHours(),
 		PlatePrintTimeHours:    plateHours,
-		PackagingPresetID:      nil,
 		BatchSize:              p.BatchSize(),
 		PackingFeeIDR:          0,
 		BaseHPP:                p.BaseHPP(),

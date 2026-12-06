@@ -1,4 +1,4 @@
-﻿package packaging
+package packaging
 
 import (
 	"context"
@@ -36,19 +36,4 @@ func (uc *GetPackagingUseCase) Execute(ctx context.Context, userID, id uuid.UUID
 		return nil, packaging.ErrUserIDRequired
 	}
 	return uc.repo.FindByID(ctx, userID, id)
-}
-
-type ListPackagingPresetsUseCase struct {
-	repo packaging.Repository
-}
-
-func NewListPackagingPresetsUseCase(repo packaging.Repository) *ListPackagingPresetsUseCase {
-	return &ListPackagingPresetsUseCase{repo: repo}
-}
-
-func (uc *ListPackagingPresetsUseCase) Execute(ctx context.Context, userID uuid.UUID) ([]*packaging.PackagingPreset, error) {
-	if userID == uuid.Nil {
-		return nil, packaging.ErrUserIDRequired
-	}
-	return uc.repo.FindAllPresets(ctx, userID)
 }

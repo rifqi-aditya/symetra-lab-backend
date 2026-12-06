@@ -68,8 +68,6 @@ type CalculationInput struct {
 	CustomRatePerGram      float64
 	Components             []ComponentCostInput
 	PackagingItems         []PackagingCostInput
-	HasPackagingPreset     bool
-	PackagingPresetTotal   float64
 	Machine                *MachineCostInput
 	ShopConfig             *ShopConfigInput
 	Marketplace            *MarketplacePlatformInput
