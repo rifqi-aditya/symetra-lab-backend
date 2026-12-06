@@ -24,7 +24,7 @@ type marketplaceShopGORM struct {
 	RefreshToken          string    `gorm:"column:refresh_token;not null"`
 	AccessTokenExpiresAt  time.Time `gorm:"column:access_token_expires_at"`
 	RefreshTokenExpiresAt time.Time `gorm:"column:refresh_token_expires_at"`
-	Metadata              []byte    `gorm:"column:metadata;type:jsonb"`
+	Metadata              string    `gorm:"column:metadata;type:jsonb"`
 	CreatedAt             time.Time `gorm:"column:created_at"`
 	UpdatedAt             time.Time `gorm:"column:updated_at"`
 }
@@ -47,8 +47,8 @@ func NewTikTokRepository(db *gorm.DB) *TikTokRepository {
 
 func mapMarketplaceShopToTikTokDomain(s *marketplaceShopGORM) *tiktok.TikTokShop {
 	var meta tiktokShopMetadata
-	if len(s.Metadata) > 0 {
-		_ = json.Unmarshal(s.Metadata, &meta)
+	if s.Metadata != "" {
+		_ = json.Unmarshal([]byte(s.Metadata), &meta)
 	}
 	return tiktok.ReconstructShop(
 		s.ID, s.ExternalShopID, meta.ShopCipher, s.ShopName, s.Region, meta.SellerType, meta.OpenID,
@@ -120,7 +120,7 @@ func (r *TikTokRepository) SaveShop(ctx context.Context, s *tiktok.TikTokShop) e
 		RefreshToken:          s.RefreshToken(),
 		AccessTokenExpiresAt:  s.AccessTokenExpiresAt(),
 		RefreshTokenExpiresAt: s.RefreshTokenExpiresAt(),
-		Metadata:              metaBytes,
+		Metadata:              string(metaBytes),
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
