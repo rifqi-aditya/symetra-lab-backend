@@ -36,6 +36,11 @@ type FinanceHandler struct {
 
 	getOrderAllocUC    *financeUC.GetOrderAllocationUseCase
 	listCashAccountsUC *financeUC.ListCashAccountsUseCase
+	getProfitLossUC    *financeUC.GetProfitLossUseCase
+	getWalletsUC       *financeUC.GetWalletsOverviewUseCase
+	withdrawWalletUC   *financeUC.WithdrawWalletUseCase
+	reconcileWalletUC  *financeUC.ReconcileWalletUseCase
+	payReimburseUC     *financeUC.PayReimbursementsUseCase
 }
 
 func NewFinanceHandler(
@@ -56,6 +61,11 @@ func NewFinanceHandler(
 	getCapSummaryUC *financeUC.GetCapitalSummaryUseCase,
 	getOrderAllocUC *financeUC.GetOrderAllocationUseCase,
 	listCashAccountsUC *financeUC.ListCashAccountsUseCase,
+	getProfitLossUC *financeUC.GetProfitLossUseCase,
+	getWalletsUC *financeUC.GetWalletsOverviewUseCase,
+	withdrawWalletUC *financeUC.WithdrawWalletUseCase,
+	reconcileWalletUC *financeUC.ReconcileWalletUseCase,
+	payReimburseUC *financeUC.PayReimbursementsUseCase,
 ) *FinanceHandler {
 	return &FinanceHandler{
 		listTxUC:           listTxUC,
@@ -75,6 +85,11 @@ func NewFinanceHandler(
 		getCapSummaryUC:    getCapSummaryUC,
 		getOrderAllocUC:    getOrderAllocUC,
 		listCashAccountsUC: listCashAccountsUC,
+		getProfitLossUC:    getProfitLossUC,
+		getWalletsUC:       getWalletsUC,
+		withdrawWalletUC:   withdrawWalletUC,
+		reconcileWalletUC:  reconcileWalletUC,
+		payReimburseUC:     payReimburseUC,
 	}
 }
 
@@ -391,8 +406,13 @@ func (h *FinanceHandler) GetCapitalSummary(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, dto.Success(dto.CapitalSummaryResponse{
 		TotalCapital:      summary.TotalCapital,
+		TotalInflow:       summary.TotalInflow,
+		TotalOutflow:      summary.TotalOutflow,
 		InitialCapital:    summary.InitialCapital,
 		AdditionalCapital: summary.AdditionalCapital,
+		ReinvestCapital:   summary.ReinvestCapital,
+		CapitalOut:        summary.CapitalOut,
+		ByFounder:         summary.ByFounder,
 		TotalCount:        summary.TotalCount,
 	}))
 }
@@ -464,11 +484,15 @@ func (h *FinanceHandler) GetOrderAllocations(c echo.Context) error {
 		SpentMaintenance:      summary.SpentMaintenance,
 		SpentDepreciation:     summary.SpentDepreciation,
 		SpentNetProfit:        summary.SpentNetProfit,
-		PendingOrdersCount:    summary.PendingOrdersCount,
-		PendingGrossSales:     summary.PendingGrossSales,
-		PendingEscrowAmount:   summary.PendingEscrowAmount,
-		PendingNetProfit:      summary.PendingNetProfit,
-		TotalCompletedOrders:  summary.TotalOrders,
+		PendingOrdersCount:     summary.PendingOrdersCount,
+		PendingGrossSales:      summary.PendingGrossSales,
+		PendingEscrowAmount:    summary.PendingEscrowAmount,
+		PendingNetProfit:       summary.PendingNetProfit,
+		PendingShopeeCount:     summary.PendingShopeeCount,
+		PendingShopeeAmount:    summary.PendingShopeeAmount,
+		PendingTokopediaCount:  summary.PendingTokopediaCount,
+		PendingTokopediaAmount: summary.PendingTokopediaAmount,
+		TotalCompletedOrders:   summary.TotalOrders,
 		TotalEscrowNetIn:      summary.TotalNetRevenue,
 		TotalMarketplaceFees:  summary.TotalChannelFees,
 		TotalHPP:              summary.TotalCOGS,
@@ -494,4 +518,113 @@ func (h *FinanceHandler) ListCashAccounts(c echo.Context) error {
 		resp[i] = dto.ToCashAccountResponse(ca)
 	}
 	return c.JSON(http.StatusOK, dto.Success(resp))
+}
+
+// GET /api/v1/finance/profit-loss?channel=ALL&date_from=2026-12-01&date_to=2026-12-31
+func (h *FinanceHandler) GetProfitLoss(c echo.Context) error {
+	fromStr := c.QueryParam("date_from")
+	if fromStr == "" {
+		fromStr = c.QueryParam("from")
+	}
+	toStr := c.QueryParam("date_to")
+	if toStr == "" {
+		toStr = c.QueryParam("to")
+	}
+	channel := c.QueryParam("channel")
+	if channel == "" {
+		channel = "ALL"
+	}
+
+	fromPtr, toPtr := parseWIBDateRange(fromStr, toStr)
+
+	report, err := h.getProfitLossUC.Execute(c.Request().Context(), fromPtr, toPtr, channel)
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to compute profit & loss report", err.Error()))
+	}
+
+	return c.JSON(http.StatusOK, dto.Success(dto.ToProfitLossResponse(report, fromPtr, toPtr)))
+}
+
+// ─── Wallets & Reimbursements (Dompet & Rekening) ─────────────────────────────
+
+// GET /api/v1/finance/wallets
+func (h *FinanceHandler) GetWalletsOverview(c echo.Context) error {
+	overview, err := h.getWalletsUC.Execute(c.Request().Context())
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Failed to retrieve wallets overview", err.Error()))
+	}
+	return c.JSON(http.StatusOK, dto.Success(dto.ToWalletsOverviewResponse(overview)))
+}
+
+// POST /api/v1/finance/wallets/withdraw
+func (h *FinanceHandler) WithdrawWallet(c echo.Context) error {
+	var req dto.WithdrawWalletRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid request body", err.Error()))
+	}
+	fromID, err := uuid.Parse(req.FromWalletID)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid source wallet ID", err.Error()))
+	}
+
+	txDate := time.Now().In(wibLocation)
+	if strings.TrimSpace(req.TransactionDate) != "" {
+		if parsed, parseErr := time.ParseInLocation("2006-01-02", strings.TrimSpace(req.TransactionDate), wibLocation); parseErr == nil {
+			now := time.Now().In(wibLocation)
+			txDate = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), now.Hour(), now.Minute(), now.Second(), 0, wibLocation)
+		}
+	}
+
+	tx, err := h.withdrawWalletUC.Execute(c.Request().Context(), financeUC.WithdrawWalletInput{
+		FromWalletID: fromID,
+		Amount:       req.Amount,
+		Date:         txDate,
+		Notes:        req.Notes,
+	})
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Gagal menarik dana ke SeaBank", err.Error()))
+	}
+	return c.JSON(http.StatusCreated, dto.Success(dto.ToFinanceTransactionResponse(tx)))
+}
+
+// POST /api/v1/finance/wallets/:id/reconcile
+func (h *FinanceHandler) ReconcileWallet(c echo.Context) error {
+	walletID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid wallet ID", err.Error()))
+	}
+	var req dto.ReconcileWalletRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid request body", err.Error()))
+	}
+
+	w, err := h.reconcileWalletUC.Execute(c.Request().Context(), walletID, req.ActualBalance, req.Notes)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Gagal rekonsiliasi saldo dompet", err.Error()))
+	}
+	return c.JSON(http.StatusOK, dto.Success(dto.ToFinanceWalletResponse(w)))
+}
+
+// POST /api/v1/finance/reimbursements/pay
+func (h *FinanceHandler) PayReimbursements(c echo.Context) error {
+	var req dto.PayReimbursementsRequest
+	if err := c.Bind(&req); err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Invalid request body", err.Error()))
+	}
+
+	ids := make([]uuid.UUID, 0, len(req.TransactionIDs))
+	for _, rawID := range req.TransactionIDs {
+		if parsed, err := uuid.Parse(rawID); err == nil {
+			ids = append(ids, parsed)
+		}
+	}
+
+	paidCount, totalPaid, err := h.payReimburseUC.Execute(c.Request().Context(), ids, req.PurchasedBy)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Gagal membayar reimburse dari SeaBank", err.Error()))
+	}
+	return c.JSON(http.StatusOK, dto.Success(dto.PayReimbursementsResponse{
+		PaidCount: paidCount,
+		TotalPaid: totalPaid,
+	}))
 }

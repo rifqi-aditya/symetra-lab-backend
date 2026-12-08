@@ -11,20 +11,23 @@ import (
 type TransactionType string
 
 const (
-	TypeIncome    TransactionType = "INCOME"
-	TypeExpense   TransactionType = "EXPENSE"
-	TypeCapitalIn TransactionType = "CAPITAL_IN"
+	TypeIncome     TransactionType = "INCOME"
+	TypeExpense    TransactionType = "EXPENSE"
+	TypeCapitalIn  TransactionType = "CAPITAL_IN"
+	TypeCapitalOut TransactionType = "CAPITAL_OUT"
+	TypeTransfer   TransactionType = "TRANSFER"
 )
 
 type TransactionCategory string
 
 const (
 	// INCOME categories
-	CategorySalesShopee TransactionCategory = "SALES_SHOPEE"
-	CategorySalesManual TransactionCategory = "SALES_MANUAL"
-	CategoryOtherIncome TransactionCategory = "OTHER_INCOME"
+	CategorySalesShopee    TransactionCategory = "SALES_SHOPEE"
+	CategorySalesTokopedia TransactionCategory = "SALES_TOKOPEDIA"
+	CategorySalesManual    TransactionCategory = "SALES_MANUAL"
+	CategoryOtherIncome    TransactionCategory = "OTHER_INCOME"
 
-	// EXPENSE categories
+	// EXPENSE & ALLOCATION categories
 	CategoryFilament           TransactionCategory = "FILAMENT"
 	CategoryHardware           TransactionCategory = "HARDWARE"
 	CategoryPackaging          TransactionCategory = "PACKAGING"
@@ -32,6 +35,9 @@ const (
 	CategoryInternet           TransactionCategory = "INTERNET"
 	CategoryMachineMaintenance TransactionCategory = "MACHINE_MAINTENANCE"
 	CategoryMachinePurchase    TransactionCategory = "MACHINE_PURCHASE"
+	CategoryCapexEquipment     TransactionCategory = "CAPEX_EQUIPMENT"
+	CategoryProfitSharing      TransactionCategory = "PROFIT_SHARING"
+	CategoryWorkshopSupplies   TransactionCategory = "WORKSHOP_SUPPLIES"
 	CategoryShipping           TransactionCategory = "SHIPPING_COST"
 	CategoryMarketing          TransactionCategory = "MARKETING"
 	CategoryRent               TransactionCategory = "RENT"
@@ -39,11 +45,17 @@ const (
 	CategoryReimbursement      TransactionCategory = "REIMBURSEMENT"
 	// CategoryEmergencyFund records drawdowns from the Kas Cadangan Risiko account
 	// (e.g. writing off failed prints, compensating operational losses).
-	CategoryEmergencyFund      TransactionCategory = "EMERGENCY_FUND"
+	CategoryEmergencyFund TransactionCategory = "EMERGENCY_FUND"
 
-	// CAPITAL_IN categories
+	// TRANSFER categories
+	CategoryWalletWithdrawal TransactionCategory = "WALLET_WITHDRAWAL"
+	CategoryWalletAdjustment TransactionCategory = "WALLET_ADJUSTMENT"
+
+	// CAPITAL_IN & CAPITAL_OUT categories
 	CategoryInitialCapital    TransactionCategory = "INITIAL_CAPITAL"
 	CategoryAdditionalCapital TransactionCategory = "ADDITIONAL_CAPITAL"
+	CategoryCapitalReinvest   TransactionCategory = "CAPITAL_REINVEST"
+	CategoryCapitalOut        TransactionCategory = "CAPITAL_OUT"
 )
 
 type PurchaseItemType string
@@ -60,6 +72,8 @@ type CapitalRecordType string
 const (
 	CapitalInitial  CapitalRecordType = "INITIAL"
 	CapitalAddition CapitalRecordType = "ADDITION"
+	CapitalReinvest CapitalRecordType = "REINVEST"
+	CapitalOut      CapitalRecordType = "CAPITAL_OUT"
 )
 
 // ─── CashAccount Entity (Pos Kas) ────────────────────────────────────────────
@@ -119,6 +133,10 @@ type FinanceTransaction struct {
 	txType          TransactionType
 	category        TransactionCategory
 	cashAccountID   *uuid.UUID // nullable — pos kas yang digunakan
+	walletID        *uuid.UUID // nullable — dompet/rekening sumber atau tujuan
+	toWalletID      *uuid.UUID // nullable — dompet tujuan saat TRANSFER
+	isReimbursed    bool
+	reimbursedAt    *time.Time
 	amount          float64
 	quantity        float64
 	description     string
@@ -158,6 +176,7 @@ func NewFinanceTransaction(
 		txType:          txType,
 		category:        category,
 		cashAccountID:   cashAccountID,
+		isReimbursed:    true,
 		amount:          amount,
 		quantity:        quantity,
 		description:     description,
@@ -192,6 +211,7 @@ func ReconstructFinanceTransaction(
 		txType:          txType,
 		category:        category,
 		cashAccountID:   cashAccountID,
+		isReimbursed:    true,
 		amount:          amount,
 		quantity:        quantity,
 		description:     description,
@@ -210,11 +230,22 @@ func (t *FinanceTransaction) SetPurchasedBy(p string) {
 	t.purchasedBy = p
 }
 
+func (t *FinanceTransaction) SetWalletRouting(walletID, toWalletID *uuid.UUID, isReimbursed bool, reimbursedAt *time.Time) {
+	t.walletID = walletID
+	t.toWalletID = toWalletID
+	t.isReimbursed = isReimbursed
+	t.reimbursedAt = reimbursedAt
+}
+
 // Getters
 func (t *FinanceTransaction) ID()              uuid.UUID           { return t.id }
 func (t *FinanceTransaction) Type()            TransactionType     { return t.txType }
 func (t *FinanceTransaction) Category()        TransactionCategory { return t.category }
 func (t *FinanceTransaction) CashAccountID()   *uuid.UUID          { return t.cashAccountID }
+func (t *FinanceTransaction) WalletID()        *uuid.UUID          { return t.walletID }
+func (t *FinanceTransaction) ToWalletID()      *uuid.UUID          { return t.toWalletID }
+func (t *FinanceTransaction) IsReimbursed()    bool                { return t.isReimbursed }
+func (t *FinanceTransaction) ReimbursedAt()    *time.Time          { return t.reimbursedAt }
 func (t *FinanceTransaction) Amount()          float64             { return t.amount }
 func (t *FinanceTransaction) Quantity()        float64             { return t.quantity }
 func (t *FinanceTransaction) Description()     string              { return t.description }
@@ -380,15 +411,18 @@ func (p *PurchaseOrder) SetLinkedTransaction(txID uuid.UUID) {
 // ─── CapitalRecord Entity ─────────────────────────────────────────────────────
 
 type CapitalRecord struct {
-	id                  uuid.UUID
-	recordType          CapitalRecordType
-	amount              float64
-	description         string
-	recordDate          time.Time
-	linkedTransactionID *uuid.UUID
-	notes               string
-	createdAt           time.Time
-	updatedAt           time.Time
+	id                    uuid.UUID
+	recordType            CapitalRecordType
+	amount                float64
+	description           string
+	recordDate            time.Time
+	linkedTransactionID   *uuid.UUID
+	notes                 string
+	founder               string
+	sourceCashAccountCode string
+	walletID              *uuid.UUID
+	createdAt             time.Time
+	updatedAt             time.Time
 }
 
 func NewCapitalRecord(
@@ -440,18 +474,28 @@ func ReconstructCapitalRecord(
 	}
 }
 
-func (c *CapitalRecord) ID()                  uuid.UUID         { return c.id }
-func (c *CapitalRecord) RecordType()          CapitalRecordType { return c.recordType }
-func (c *CapitalRecord) Amount()              float64           { return c.amount }
-func (c *CapitalRecord) Description()         string            { return c.description }
-func (c *CapitalRecord) RecordDate()          time.Time         { return c.recordDate }
-func (c *CapitalRecord) LinkedTransactionID() *uuid.UUID        { return c.linkedTransactionID }
-func (c *CapitalRecord) Notes()               string            { return c.notes }
-func (c *CapitalRecord) CreatedAt()           time.Time         { return c.createdAt }
-func (c *CapitalRecord) UpdatedAt()           time.Time         { return c.updatedAt }
+func (c *CapitalRecord) ID()                    uuid.UUID         { return c.id }
+func (c *CapitalRecord) RecordType()            CapitalRecordType { return c.recordType }
+func (c *CapitalRecord) Amount()                float64           { return c.amount }
+func (c *CapitalRecord) Description()           string            { return c.description }
+func (c *CapitalRecord) RecordDate()            time.Time         { return c.recordDate }
+func (c *CapitalRecord) LinkedTransactionID()   *uuid.UUID        { return c.linkedTransactionID }
+func (c *CapitalRecord) Notes()                 string            { return c.notes }
+func (c *CapitalRecord) Founder()               string            { return c.founder }
+func (c *CapitalRecord) SourceCashAccountCode() string            { return c.sourceCashAccountCode }
+func (c *CapitalRecord) WalletID()              *uuid.UUID        { return c.walletID }
+func (c *CapitalRecord) CreatedAt()             time.Time         { return c.createdAt }
+func (c *CapitalRecord) UpdatedAt()             time.Time         { return c.updatedAt }
 
 func (c *CapitalRecord) SetLinkedTransaction(txID uuid.UUID) {
 	c.linkedTransactionID = &txID
+	c.updatedAt = time.Now()
+}
+
+func (c *CapitalRecord) SetMetadata(founder, sourceCashAccountCode string, walletID *uuid.UUID) {
+	c.founder = founder
+	c.sourceCashAccountCode = sourceCashAccountCode
+	c.walletID = walletID
 	c.updatedAt = time.Now()
 }
 
@@ -483,10 +527,15 @@ type CapitalFilter struct {
 }
 
 type CapitalSummary struct {
-	TotalCapital      float64 `json:"total_capital"`
-	InitialCapital    float64 `json:"initial_capital"`
-	AdditionalCapital float64 `json:"additional_capital"`
-	TotalCount        int64   `json:"total_count"`
+	TotalCapital      float64            `json:"total_capital"`
+	TotalInflow       float64            `json:"total_inflow"`
+	TotalOutflow      float64            `json:"total_outflow"`
+	InitialCapital    float64            `json:"initial_capital"`
+	AdditionalCapital float64            `json:"additional_capital"`
+	ReinvestCapital   float64            `json:"reinvest_capital"`
+	CapitalOut        float64            `json:"capital_out"`
+	ByFounder         map[string]float64 `json:"by_founder"`
+	TotalCount        int64              `json:"total_count"`
 }
 
 // ─── FinanceSummary (untuk dashboard) ────────────────────────────────────────
@@ -499,4 +548,85 @@ type FinanceSummary struct {
 
 	ByCategory map[TransactionCategory]float64
 }
+
+// ─── ProfitLossReport (Laporan Laba Rugi Standar ERP) ─────────────────────────
+
+type ProfitLossReport struct {
+	Channel    string
+	OrderCount int64
+
+	// 1. Penjualan Kotor & Potongan Marketplace (di luar PPh Pasal 22)
+	GrossSales               float64
+	CommissionFee            float64
+	ServiceFee               float64
+	ShippingServiceFee       float64
+	OrderProcessingFee       float64
+	TransactionFee           float64
+	SellerVoucherDiscount    float64
+	OtherPlatformAdjustments float64
+	TotalMarketplaceFees     float64
+	NetRevenue               float64
+
+	// 2. Harga Pokok Penjualan / HPP Akrual (dari order_allocations pesanan cair)
+	CogsFilament     float64
+	CogsEmergency    float64
+	CogsComponent    float64
+	CogsPackaging    float64
+	CogsElectricity  float64
+	CogsMaintenance  float64
+	CogsDepreciation float64
+	TotalCOGS        float64
+
+	// 3. Laba Kotor (Gross Profit)
+	GrossProfit        float64
+	GrossMarginPercent float64
+
+	// 4. Beban Operasional Non-HPP (OPEX)
+	OpexMarketing        float64
+	OpexWorkshopSupplies float64
+	OpexInternet         float64
+	OpexRent             float64
+	OpexShipping         float64
+	OpexOther            float64
+	TotalOPEX            float64
+	OpexSharedExcluded   bool // true jika filter channel != ALL (OPEX bersifat lintas saluran)
+
+	// 5. Pajak Penghasilan Dipungut (PPh Pasal 22)
+	TaxPPh22 float64
+
+	// 6. Laba Bersih Usaha (Net Operating Profit)
+	NetOperatingProfit float64
+	NetMarginPercent   float64
+
+	// 7. Arus Kas Non-OPEX (Below-the-Line: CAPEX & Bagi Hasil)
+	CapexEquipment  float64
+	ProfitSharing   float64
+	NetCashRetained float64
+}
+
+// ─── FinanceWallet & Reimbursement Entities (Dompet & Rekening) ──────────────
+
+type FinanceWallet struct {
+	ID             uuid.UUID
+	Code           string
+	Name           string
+	Type           string // BANK | MARKETPLACE
+	OpeningBalance float64
+	OpeningDate    time.Time
+	CurrentBalance float64
+	IsActive       bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type WalletsOverview struct {
+	Wallets                   []*FinanceWallet
+	TotalRealCash             float64
+	TotalPendingReimbursement float64
+	PendingByPerson           map[string]float64
+	PendingTransactions       []*FinanceTransaction
+	RecentWalletMutations     []*FinanceTransaction
+}
+
+
 

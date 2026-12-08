@@ -2,6 +2,7 @@ package finance
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,9 @@ type CreateTransactionInput struct {
 	Type            finance.TransactionType
 	Category        finance.TransactionCategory
 	CashAccountID   *uuid.UUID // nullable — pos kas yang digunakan
+	WalletID        *uuid.UUID // nullable — dompet/rekening sumber atau tujuan
+	IsReimbursed    *bool      // nil => auto-infer dari PurchasedBy / PaymentSource
+	PaymentSource   string     // "SEABANK" | "PERSONAL"
 	Amount          float64
 	Quantity        float64
 	Description     string
@@ -71,6 +75,26 @@ func (uc *CreateTransactionUseCase) Execute(ctx context.Context, input CreateTra
 	if input.PurchasedBy != "" {
 		tx.SetPurchasedBy(input.PurchasedBy)
 	}
+
+	isReimbursed := true
+	walletID := input.WalletID
+	if input.Type == finance.TypeExpense {
+		src := strings.ToUpper(strings.TrimSpace(input.PaymentSource))
+		pic := strings.ToUpper(strings.TrimSpace(input.PurchasedBy))
+		if input.IsReimbursed != nil {
+			isReimbursed = *input.IsReimbursed
+		} else if src == "PERSONAL" {
+			isReimbursed = false
+		} else if src == "" && walletID == nil && (pic == "RIFQI" || pic == "AURA") {
+			// Default aturan bisnis Symetra Lab: pembelian oleh RIFQI/AURA memakai talangan pribadi dulu
+			isReimbursed = false
+		}
+		if !isReimbursed {
+			walletID = nil
+		}
+	}
+	tx.SetWalletRouting(walletID, nil, isReimbursed, nil)
+
 	if err := uc.repo.CreateTransaction(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -99,6 +123,18 @@ func NewGetSummaryUseCase(repo finance.Repository) *GetSummaryUseCase {
 
 func (uc *GetSummaryUseCase) Execute(ctx context.Context, from, to time.Time) (*finance.FinanceSummary, error) {
 	return uc.repo.GetSummary(ctx, from, to)
+}
+
+type GetProfitLossUseCase struct {
+	repo finance.Repository
+}
+
+func NewGetProfitLossUseCase(repo finance.Repository) *GetProfitLossUseCase {
+	return &GetProfitLossUseCase{repo: repo}
+}
+
+func (uc *GetProfitLossUseCase) Execute(ctx context.Context, from, to *time.Time, channel string) (*finance.ProfitLossReport, error) {
+	return uc.repo.GetProfitLoss(ctx, from, to, channel)
 }
 
 // ─── Purchase Order Use Cases ─────────────────────────────────────────────────
@@ -238,11 +274,14 @@ func (uc *DeletePurchaseOrderUseCase) Execute(ctx context.Context, id uuid.UUID)
 // ─── Capital Record Use Cases ─────────────────────────────────────────────────
 
 type CreateCapitalRecordInput struct {
-	Type        finance.CapitalRecordType
-	Amount      float64
-	Description string
-	RecordDate  time.Time
-	Notes       string
+	Type                  finance.CapitalRecordType
+	Amount                float64
+	Description           string
+	RecordDate            time.Time
+	Notes                 string
+	Founder               string
+	SourceCashAccountCode string
+	AffectSeaBank         bool
 }
 
 type CreateCapitalRecordUseCase struct {
@@ -253,29 +292,60 @@ func NewCreateCapitalRecordUseCase(repo finance.Repository) *CreateCapitalRecord
 	return &CreateCapitalRecordUseCase{repo: repo}
 }
 
-// Execute: Buat capital record DAN otomatis buat finance_transaction CAPITAL_IN
+// Execute: Buat capital record DAN otomatis buat finance_transaction yang sinkron (CAPITAL_IN / REINVEST / CAPITAL_OUT)
 func (uc *CreateCapitalRecordUseCase) Execute(ctx context.Context, input CreateCapitalRecordInput) (*finance.CapitalRecord, error) {
 	cr, err := finance.NewCapitalRecord(input.Type, input.Amount, input.Description, input.RecordDate, input.Notes)
 	if err != nil {
 		return nil, err
 	}
 
+	founder := strings.ToUpper(strings.TrimSpace(input.Founder))
+	sourceCode := strings.ToUpper(strings.TrimSpace(input.SourceCashAccountCode))
+	if input.Type == finance.CapitalReinvest {
+		if founder == "" {
+			founder = "TOKO"
+		}
+		if sourceCode == "" {
+			sourceCode = "NET_PROFIT"
+		}
+	} else if founder == "" {
+		founder = "BERSAMA"
+	}
+
+	var walletID *uuid.UUID
+	if input.AffectSeaBank {
+		walletID = uc.repo.FindWalletIDByCode(ctx, "SEABANK")
+	}
+
+	cr.SetMetadata(founder, sourceCode, walletID)
+
 	// 1. Simpan capital record
 	if err := uc.repo.CreateCapitalRecord(ctx, cr); err != nil {
 		return nil, err
 	}
 
-	// 2. Tentukan kategori
+	// 2. Tentukan tipe, kategori & pos kas untuk finance_transactions
+	txType := finance.TypeCapitalIn
 	category := finance.CategoryAdditionalCapital
-	if input.Type == finance.CapitalInitial {
+	var cashAccountID *uuid.UUID
+
+	switch input.Type {
+	case finance.CapitalInitial:
 		category = finance.CategoryInitialCapital
+	case finance.CapitalReinvest:
+		txType = finance.TypeExpense
+		category = finance.CategoryCapitalReinvest
+		cashAccountID = uc.repo.FindCashAccountIDByCode(ctx, sourceCode)
+	case finance.CapitalOut:
+		txType = finance.TypeCapitalOut
+		category = finance.CategoryCapitalOut
 	}
 
-	// 3. Otomatis buat finance_transaction CAPITAL_IN
+	// 3. Otomatis buat finance_transaction yang ter-link
 	tx, err := finance.NewFinanceTransaction(
-		finance.TypeCapitalIn,
+		txType,
 		category,
-		nil,
+		cashAccountID,
 		input.Amount,
 		1,
 		input.Description,
@@ -288,6 +358,8 @@ func (uc *CreateCapitalRecordUseCase) Execute(ctx context.Context, input CreateC
 	if err != nil {
 		return nil, err
 	}
+	tx.SetWalletRouting(walletID, nil, true, nil)
+
 	if err := uc.repo.CreateTransaction(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -325,12 +397,15 @@ func (uc *GetCapitalRecordByIDUseCase) Execute(ctx context.Context, id uuid.UUID
 }
 
 type UpdateCapitalRecordInput struct {
-	ID          uuid.UUID
-	Type        finance.CapitalRecordType
-	Amount      float64
-	Description string
-	RecordDate  time.Time
-	Notes       string
+	ID                    uuid.UUID
+	Type                  finance.CapitalRecordType
+	Amount                float64
+	Description           string
+	RecordDate            time.Time
+	Notes                 string
+	Founder               string
+	SourceCashAccountCode string
+	AffectSeaBank         bool
 }
 
 type UpdateCapitalRecordUseCase struct {
@@ -350,6 +425,25 @@ func (uc *UpdateCapitalRecordUseCase) Execute(ctx context.Context, input UpdateC
 	if err := cr.Update(input.Type, input.Amount, input.Description, input.RecordDate, input.Notes); err != nil {
 		return nil, err
 	}
+
+	founder := strings.ToUpper(strings.TrimSpace(input.Founder))
+	sourceCode := strings.ToUpper(strings.TrimSpace(input.SourceCashAccountCode))
+	if input.Type == finance.CapitalReinvest {
+		if founder == "" {
+			founder = "TOKO"
+		}
+		if sourceCode == "" {
+			sourceCode = "NET_PROFIT"
+		}
+	} else if founder == "" {
+		founder = "BERSAMA"
+	}
+
+	var walletID *uuid.UUID
+	if input.AffectSeaBank {
+		walletID = uc.repo.FindWalletIDByCode(ctx, "SEABANK")
+	}
+	cr.SetMetadata(founder, sourceCode, walletID)
 
 	if err := uc.repo.UpdateCapitalRecord(ctx, cr); err != nil {
 		return nil, err
@@ -418,4 +512,61 @@ func NewListCashAccountsUseCase(repo finance.Repository) *ListCashAccountsUseCas
 
 func (uc *ListCashAccountsUseCase) Execute(ctx context.Context) ([]*finance.CashAccount, error) {
 	return uc.repo.ListCashAccounts(ctx)
+}
+
+// ─── Wallets & Reimbursement Use Cases (Dompet & Rekening) ────────────────────
+
+type GetWalletsOverviewUseCase struct {
+	repo finance.Repository
+}
+
+func NewGetWalletsOverviewUseCase(repo finance.Repository) *GetWalletsOverviewUseCase {
+	return &GetWalletsOverviewUseCase{repo: repo}
+}
+
+func (uc *GetWalletsOverviewUseCase) Execute(ctx context.Context) (*finance.WalletsOverview, error) {
+	return uc.repo.GetWalletsOverview(ctx)
+}
+
+type WithdrawWalletInput struct {
+	FromWalletID uuid.UUID
+	Amount       float64
+	Date         time.Time
+	Notes        string
+}
+
+type WithdrawWalletUseCase struct {
+	repo finance.Repository
+}
+
+func NewWithdrawWalletUseCase(repo finance.Repository) *WithdrawWalletUseCase {
+	return &WithdrawWalletUseCase{repo: repo}
+}
+
+func (uc *WithdrawWalletUseCase) Execute(ctx context.Context, input WithdrawWalletInput) (*finance.FinanceTransaction, error) {
+	return uc.repo.WithdrawToBank(ctx, input.FromWalletID, input.Amount, input.Date, input.Notes)
+}
+
+type ReconcileWalletUseCase struct {
+	repo finance.Repository
+}
+
+func NewReconcileWalletUseCase(repo finance.Repository) *ReconcileWalletUseCase {
+	return &ReconcileWalletUseCase{repo: repo}
+}
+
+func (uc *ReconcileWalletUseCase) Execute(ctx context.Context, walletID uuid.UUID, actualBalance float64, notes string) (*finance.FinanceWallet, error) {
+	return uc.repo.ReconcileWallet(ctx, walletID, actualBalance, notes)
+}
+
+type PayReimbursementsUseCase struct {
+	repo finance.Repository
+}
+
+func NewPayReimbursementsUseCase(repo finance.Repository) *PayReimbursementsUseCase {
+	return &PayReimbursementsUseCase{repo: repo}
+}
+
+func (uc *PayReimbursementsUseCase) Execute(ctx context.Context, transactionIDs []uuid.UUID, purchasedBy string) (int, float64, error) {
+	return uc.repo.PayReimbursements(ctx, transactionIDs, purchasedBy)
 }

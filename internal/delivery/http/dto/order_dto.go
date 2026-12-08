@@ -143,10 +143,14 @@ type OrderAllocationSummaryResponse struct {
 	SpentNetProfit       float64 `json:"spent_net_profit"`
 
 	// Pending Marketplace Escrow (Dana Mengendap / Belum Cair)
-	PendingOrdersCount  int64   `json:"pending_orders_count"`
-	PendingGrossSales   float64 `json:"pending_gross_sales"`
-	PendingEscrowAmount float64 `json:"pending_escrow_amount"`
-	PendingNetProfit    float64 `json:"pending_net_profit"`
+	PendingOrdersCount     int64   `json:"pending_orders_count"`
+	PendingGrossSales      float64 `json:"pending_gross_sales"`
+	PendingEscrowAmount    float64 `json:"pending_escrow_amount"`
+	PendingNetProfit       float64 `json:"pending_net_profit"`
+	PendingShopeeCount     int64   `json:"pending_shopee_count"`
+	PendingShopeeAmount    float64 `json:"pending_shopee_amount"`
+	PendingTokopediaCount  int64   `json:"pending_tokopedia_count"`
+	PendingTokopediaAmount float64 `json:"pending_tokopedia_amount"`
 
 	// Legacy aliases for backwards compatibility
 	TotalCompletedOrders int64   `json:"total_completed_orders"`

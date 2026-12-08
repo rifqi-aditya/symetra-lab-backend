@@ -511,30 +511,38 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 		TotalCOGS           float64 `gorm:"column:total_cogs"`
 		TotalNetProfit      float64 `gorm:"column:total_net_profit"`
 		UnmappedItemsCount  int64   `gorm:"column:unmapped_items_count"`
-		PendingOrdersCount  int64   `gorm:"column:pending_orders_count"`
-		PendingGrossSales   float64 `gorm:"column:pending_gross_sales"`
-		PendingEscrowAmount float64 `gorm:"column:pending_escrow_amount"`
-		PendingNetProfit    float64 `gorm:"column:pending_net_profit"`
+		PendingOrdersCount     int64   `gorm:"column:pending_orders_count"`
+		PendingGrossSales      float64 `gorm:"column:pending_gross_sales"`
+		PendingEscrowAmount    float64 `gorm:"column:pending_escrow_amount"`
+		PendingNetProfit       float64 `gorm:"column:pending_net_profit"`
+		PendingShopeeCount     int64   `gorm:"column:pending_shopee_count"`
+		PendingShopeeAmount    float64 `gorm:"column:pending_shopee_amount"`
+		PendingTokopediaCount  int64   `gorm:"column:pending_tokopedia_count"`
+		PendingTokopediaAmount float64 `gorm:"column:pending_tokopedia_amount"`
 	}
 
 	query := `
 		SELECT 
-			COUNT(*) AS total_orders,
-			COALESCE(SUM(CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END), 0) AS total_gross_sales,
-			COALESCE(SUM(channel_fee), 0) AS total_channel_fees,
-			COALESCE(SUM(net_amount), 0) AS total_net_revenue,
-			COALESCE(SUM(cogs_amount), 0) AS total_cogs,
-			COALESCE(SUM(net_profit), 0) AS total_net_profit,
+			COALESCE(COUNT(CASE WHEN payment_status = 'PAID' THEN 1 END), 0) AS total_orders,
+			COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS total_gross_sales,
+			COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN channel_fee ELSE 0 END), 0) AS total_channel_fees,
+			COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN net_amount ELSE 0 END), 0) AS total_net_revenue,
+			COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN cogs_amount ELSE 0 END), 0) AS total_cogs,
+			COALESCE(SUM(CASE WHEN payment_status = 'PAID' THEN net_profit ELSE 0 END), 0) AS total_net_profit,
 			COALESCE((
 				SELECT COUNT(*) 
 				FROM order_items oi
 				JOIN orders o2 ON o2.id = oi.order_id
 				WHERE o2.status NOT IN ('CANCELLED', 'UNPAID') AND oi.mapping_status = 'UNMAPPED'
 			), 0) AS unmapped_items_count,
-			COALESCE(COUNT(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN 1 END), 0) AS pending_orders_count,
-			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS pending_gross_sales,
-			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
-			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN net_profit ELSE 0 END), 0) AS pending_net_profit
+			COALESCE(COUNT(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel IN ('SHOPEE', 'TOKOPEDIA') THEN 1 END), 0) AS pending_orders_count,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel IN ('SHOPEE', 'TOKOPEDIA') THEN (CASE WHEN gross_amount > 0 THEN gross_amount ELSE (net_amount + channel_fee) END) ELSE 0 END), 0) AS pending_gross_sales,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel IN ('SHOPEE', 'TOKOPEDIA') THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel IN ('SHOPEE', 'TOKOPEDIA') THEN net_profit ELSE 0 END), 0) AS pending_net_profit,
+			COALESCE(COUNT(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN 1 END), 0) AS pending_shopee_count,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'SHOPEE' THEN net_amount ELSE 0 END), 0) AS pending_shopee_amount,
+			COALESCE(COUNT(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'TOKOPEDIA' THEN 1 END), 0) AS pending_tokopedia_count,
+			COALESCE(SUM(CASE WHEN payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND channel = 'TOKOPEDIA' THEN net_amount ELSE 0 END), 0) AS pending_tokopedia_amount
 		FROM orders
 		WHERE status NOT IN ('CANCELLED', 'UNPAID')
 		  AND (? = 'ALL' OR channel = ?)
@@ -767,10 +775,14 @@ func (r *OrderRepository) GetOrderAllocationSummary(
 
 		AverageProfitMargin:   avgMargin,
 		UnmappedItemsCount:    agg.UnmappedItemsCount,
-		PendingOrdersCount:    agg.PendingOrdersCount,
-		PendingGrossSales:     agg.PendingGrossSales,
-		PendingEscrowAmount:   agg.PendingEscrowAmount,
-		PendingNetProfit:      agg.PendingNetProfit,
+		PendingOrdersCount:     agg.PendingOrdersCount,
+		PendingGrossSales:      agg.PendingGrossSales,
+		PendingEscrowAmount:    agg.PendingEscrowAmount,
+		PendingNetProfit:       agg.PendingNetProfit,
+		PendingShopeeCount:     agg.PendingShopeeCount,
+		PendingShopeeAmount:    agg.PendingShopeeAmount,
+		PendingTokopediaCount:  agg.PendingTokopediaCount,
+		PendingTokopediaAmount: agg.PendingTokopediaAmount,
 	}, nil
 }
 

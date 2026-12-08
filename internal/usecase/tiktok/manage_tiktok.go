@@ -171,12 +171,14 @@ func (uc *TikTokUseCases) SyncOrdersWithSKUMap(ctx context.Context, shopID strin
 		return 0, err
 	}
 
+	// Ambil seluruh estimasi transaksi belum settled (Finance API v202507) sekaligus dalam 1-2 call
+	unsettledMap, _ := client.GetUnsettledTransactions(shop.AccessToken(), shop.ShopCipher())
+
 	synced := 0
 	for _, ro := range rawOrders {
 		mapped := mapRawTikTokOrder(shop.ShopID(), ro, productSKUMap)
 
-		// Tarik rincian settlement & potongan biaya 1-per-1 (Finance API v202501) untuk order aktif/selesai
-		// Dilengkapi jeda ringan & retry untuk menghindari rate-limit TikTok saat sync massal.
+		// Tarik rincian settlement final (v202501) atau fallback ke estimasi unsettled (v202507) untuk order aktif
 		if ro.Status != "CANCELLED" && ro.Status != "UNPAID" {
 			var st *pkgTikTok.OrderSettlement
 			var stErr error
@@ -189,6 +191,12 @@ func (uc *TikTokUseCases) SyncOrdersWithSKUMap(ctx context.Context, shopID strin
 				st, stErr = client.GetOrderSettlement(shop.AccessToken(), shop.ShopCipher(), ro.ID)
 				if stErr == nil {
 					break
+				}
+			}
+			if (stErr != nil || st == nil || !st.IsSettled) && unsettledMap != nil {
+				if est, ok := unsettledMap[ro.ID]; ok {
+					st = est
+					stErr = nil
 				}
 			}
 			if stErr == nil && st != nil {

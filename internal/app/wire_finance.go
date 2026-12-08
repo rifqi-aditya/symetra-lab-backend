@@ -41,6 +41,11 @@ func wireFinanceModule(db *gorm.DB, orderRepo order.Repository) *FinanceModule {
 	getCapitalSummaryUC := financeUC.NewGetCapitalSummaryUseCase(financeRepo)
 	getOrderAllocUC := financeUC.NewGetOrderAllocationUseCase(orderRepo)
 	listCashAccountsUC := financeUC.NewListCashAccountsUseCase(financeRepo)
+	getProfitLossUC := financeUC.NewGetProfitLossUseCase(financeRepo)
+	getWalletsUC := financeUC.NewGetWalletsOverviewUseCase(financeRepo)
+	withdrawWalletUC := financeUC.NewWithdrawWalletUseCase(financeRepo)
+	reconcileWalletUC := financeUC.NewReconcileWalletUseCase(financeRepo)
+	payReimburseUC := financeUC.NewPayReimbursementsUseCase(financeRepo)
 
 	financeHandler := handler.NewFinanceHandler(
 		listTransactionsUC,
@@ -60,6 +65,11 @@ func wireFinanceModule(db *gorm.DB, orderRepo order.Repository) *FinanceModule {
 		getCapitalSummaryUC,
 		getOrderAllocUC,
 		listCashAccountsUC,
+		getProfitLossUC,
+		getWalletsUC,
+		withdrawWalletUC,
+		reconcileWalletUC,
+		payReimburseUC,
 	)
 
 	getDashboardOverviewUC := dashboardUC.NewGetDashboardOverviewUseCase(dashboardRepo)

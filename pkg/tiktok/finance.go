@@ -109,7 +109,7 @@ func (c *Client) GetOrderSettlement(accessToken, shopCipher, orderID string) (*O
 	if env.Code != 0 {
 		return nil, fmt.Errorf("error finance TikTok [%d]: %s (request_id: %s)", env.Code, env.Message, env.RequestID)
 	}
-	if len(env.Data.SkuTransactions) == 0 && env.Data.SettlementAmount == "" {
+	if len(env.Data.SkuTransactions) == 0 && ParseAmount(env.Data.SettlementAmount) == 0 {
 		return nil, nil
 	}
 
@@ -142,4 +142,171 @@ func (c *Client) GetOrderSettlement(accessToken, shopCipher, orderID string) (*O
 	}
 
 	return res, nil
+}
+
+// GetUnsettledTransactionsRaw memanggil GET /finance/202507/orders/unsettled untuk mengambil
+// daftar estimasi potongan & settlement bagi order yang belum settled.
+func (c *Client) GetUnsettledTransactionsRaw(accessToken, shopCipher, pageToken string, pageSize int) ([]byte, int, error) {
+	path := "/finance/202507/orders/unsettled"
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+
+	q := url.Values{}
+	q.Set("app_key", c.AppKey)
+	q.Set("timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	q.Set("shop_cipher", shopCipher)
+	q.Set("page_size", strconv.Itoa(pageSize))
+	q.Set("sort_field", "order_create_time")
+	q.Set("sort_order", "DESC")
+	if pageToken != "" {
+		q.Set("page_token", pageToken)
+	}
+	q.Set("sign", GenerateSign(path, q, nil, c.AppSecret))
+
+	req, err := http.NewRequest(http.MethodGet, c.OpenAPIBaseURL+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("gagal membuat request unsettled TikTok: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-tts-access-token", accessToken)
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("gagal request unsettled TikTok: %w", sanitizeErr(err))
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("gagal membaca response unsettled TikTok: %w", err)
+	}
+	return raw, resp.StatusCode, nil
+}
+
+type finance202507UnsettledEnvelope struct {
+	Code      int    `json:"code"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id"`
+	Data      struct {
+		NextPageToken string `json:"next_page_token"`
+		TotalCount    int    `json:"total_count"`
+		Transactions  []struct {
+			ID                  string `json:"id"`
+			OrderID             string `json:"order_id"`
+			Type                string `json:"type"`
+			Status              string `json:"status"`
+			EstRevenueAmount    string `json:"est_revenue_amount"`
+			EstFeeTaxAmount     string `json:"est_fee_tax_amount"`
+			EstShippingCostAmt  string `json:"est_shipping_cost_amount"`
+			EstSettlementAmount string `json:"est_settlement_amount"`
+			FeeTaxBreakdown     struct {
+				Fee struct {
+					PlatformCommissionAmount string `json:"platform_commission_amount"`
+					DynamicCommissionAmount  string `json:"dynamic_commission_amount"`
+					VnFixInfrastructureFee   string `json:"vn_fix_infrastructure_fee"`
+					TransactionFeeAmount     string `json:"transaction_fee_amount"`
+				} `json:"fee"`
+				Tax struct {
+					Article22IncomeTaxWithheld string `json:"article_22_income_tax_withheld"`
+				} `json:"tax"`
+			} `json:"fee_tax_breakdown"`
+			ShippingCostBreakdown struct {
+				LogisticsServiceFee string `json:"logistics_service_fee"`
+			} `json:"shipping_cost_breakdown"`
+			RevenueBreakdown struct {
+				SellerDiscountAmount string `json:"seller_discount_amount"`
+			} `json:"revenue_breakdown"`
+		} `json:"transactions"`
+	} `json:"data"`
+}
+
+func ParseUnsettledTransactionsResponse(raw []byte) (map[string]*OrderSettlement, string, error) {
+	var env finance202507UnsettledEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, "", fmt.Errorf("gagal parse JSON unsettled TikTok: %w", err)
+	}
+	if env.Code != 0 {
+		return nil, "", fmt.Errorf("error unsettled TikTok [%d]: %s (request_id: %s)", env.Code, env.Message, env.RequestID)
+	}
+
+	out := make(map[string]*OrderSettlement, len(env.Data.Transactions))
+	for _, tx := range env.Data.Transactions {
+		if tx.OrderID == "" || (tx.Type != "" && tx.Type != "ORDER") {
+			continue
+		}
+		res := &OrderSettlement{
+			RevenueAmount:      ParseAmount(tx.EstRevenueAmount),
+			SettlementAmount:   ParseAmount(tx.EstSettlementAmount),
+			TotalChannelFee:    math.Abs(ParseAmount(tx.EstFeeTaxAmount)) + math.Abs(ParseAmount(tx.EstShippingCostAmt)),
+			CommissionFee:      math.Abs(ParseAmount(tx.FeeTaxBreakdown.Fee.PlatformCommissionAmount)),
+			ServiceFee:         math.Abs(ParseAmount(tx.FeeTaxBreakdown.Fee.DynamicCommissionAmount)),
+			OrderProcessingFee: math.Abs(ParseAmount(tx.FeeTaxBreakdown.Fee.VnFixInfrastructureFee)),
+			TransactionFee:     math.Abs(ParseAmount(tx.FeeTaxBreakdown.Fee.TransactionFeeAmount)),
+			TaxAmount:          math.Abs(ParseAmount(tx.FeeTaxBreakdown.Tax.Article22IncomeTaxWithheld)),
+			ShippingServiceFee: math.Abs(ParseAmount(tx.ShippingCostBreakdown.LogisticsServiceFee)),
+			SellerDiscount:     math.Abs(ParseAmount(tx.RevenueBreakdown.SellerDiscountAmount)),
+			IsSettled:          false,
+		}
+		knownSum := res.CommissionFee + res.ServiceFee + res.ShippingServiceFee +
+			res.OrderProcessingFee + res.TransactionFee + res.TaxAmount
+		if diff := res.TotalChannelFee - knownSum; diff > 0.5 {
+			res.ServiceFee += math.Round(diff*100) / 100
+		}
+
+		// Jika terdapat beberapa baris per order_id, gabungkan nilainya
+		if prev, exists := out[tx.OrderID]; exists {
+			prev.RevenueAmount += res.RevenueAmount
+			prev.SettlementAmount += res.SettlementAmount
+			prev.TotalChannelFee += res.TotalChannelFee
+			prev.CommissionFee += res.CommissionFee
+			prev.ServiceFee += res.ServiceFee
+			prev.ShippingServiceFee += res.ShippingServiceFee
+			prev.OrderProcessingFee += res.OrderProcessingFee
+			prev.TransactionFee += res.TransactionFee
+			prev.TaxAmount += res.TaxAmount
+			prev.SellerDiscount += res.SellerDiscount
+		} else {
+			out[tx.OrderID] = res
+		}
+	}
+	return out, env.Data.NextPageToken, nil
+}
+
+// GetUnsettledTransactions menarik seluruh transaksi order TikTok yang belum settled (202507)
+// beserta estimasi potongan dan estimasi dana cairnya dalam map[order_id]*OrderSettlement.
+func (c *Client) GetUnsettledTransactions(accessToken, shopCipher string) (map[string]*OrderSettlement, error) {
+	all := make(map[string]*OrderSettlement)
+	pageToken := ""
+	for page := 0; page < 20; page++ {
+		raw, _, err := c.GetUnsettledTransactionsRaw(accessToken, shopCipher, pageToken, 100)
+		if err != nil {
+			return nil, err
+		}
+		batch, nextToken, err := ParseUnsettledTransactionsResponse(raw)
+		if err != nil {
+			return nil, err
+		}
+		for orderID, st := range batch {
+			if prev, exists := all[orderID]; exists {
+				prev.RevenueAmount += st.RevenueAmount
+				prev.SettlementAmount += st.SettlementAmount
+				prev.TotalChannelFee += st.TotalChannelFee
+				prev.CommissionFee += st.CommissionFee
+				prev.ServiceFee += st.ServiceFee
+				prev.ShippingServiceFee += st.ShippingServiceFee
+				prev.OrderProcessingFee += st.OrderProcessingFee
+				prev.TransactionFee += st.TransactionFee
+				prev.TaxAmount += st.TaxAmount
+				prev.SellerDiscount += st.SellerDiscount
+			} else {
+				all[orderID] = st
+			}
+		}
+		if nextToken == "" {
+			break
+		}
+		pageToken = nextToken
+	}
+	return all, nil
 }

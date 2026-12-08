@@ -265,6 +265,7 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 	if cfg.FinanceHandler != nil {
 		financeGroup := protected.Group("/finance")
 		financeGroup.GET("/summary", cfg.FinanceHandler.GetSummary)
+		financeGroup.GET("/profit-loss", cfg.FinanceHandler.GetProfitLoss)
 		financeGroup.GET("/allocations", cfg.FinanceHandler.GetOrderAllocations)
 		financeGroup.GET("/transactions", cfg.FinanceHandler.ListTransactions)
 		financeGroup.POST("/transactions", cfg.FinanceHandler.CreateTransaction)
@@ -281,6 +282,10 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 		financeGroup.PUT("/capital/:id", cfg.FinanceHandler.UpdateCapitalRecord)
 		financeGroup.DELETE("/capital/:id", cfg.FinanceHandler.DeleteCapitalRecord)
 		financeGroup.GET("/cash-accounts", cfg.FinanceHandler.ListCashAccounts)
+		financeGroup.GET("/wallets", cfg.FinanceHandler.GetWalletsOverview)
+		financeGroup.POST("/wallets/withdraw", cfg.FinanceHandler.WithdrawWallet)
+		financeGroup.POST("/wallets/:id/reconcile", cfg.FinanceHandler.ReconcileWallet)
+		financeGroup.POST("/reimbursements/pay", cfg.FinanceHandler.PayReimbursements)
 	}
 
 	// Dashboard Overview

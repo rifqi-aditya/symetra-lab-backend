@@ -567,7 +567,7 @@ func (uc *ShopeeUseCases) HandleOrderStatusPush(ctx context.Context, shopID uint
 			if txErr == nil {
 				_ = uc.financeRepo.UpsertShopeeEscrowTransaction(ctx, tx)
 			}
-		} else if ord.OrderStatus() == "COMPLETED" && ord.Escrow().EscrowAmount() > 0 {
+		} else if ord.OrderStatus() == "COMPLETED" && ord.Escrow().FinancialStatus() == "RELEASED" && ord.Escrow().EscrowAmount() > 0 {
 			releaseDate := time.Now()
 			tx, txErr := finance.NewFinanceTransaction(
 				finance.TypeIncome,

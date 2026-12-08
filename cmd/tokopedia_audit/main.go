@@ -45,6 +45,7 @@ func main() {
 	days := flag.Int("days", 90, "Jumlah hari ke belakang untuk menarik pesanan Tokopedia")
 	outPath := flag.String("out", filepath.Join("..", "docs", "tokopedia_orders_audit.md"), "Path file Markdown output")
 	checkFinance := flag.String("check-finance", "", "Jika diisi order_id, hanya tes GET statement_transactions (read-only)")
+	checkUnsettled := flag.Bool("check-unsettled", false, "Tes GET /finance/202507/orders/unsettled (read-only)")
 	flag.Parse()
 
 	cfg := config.Load()
@@ -80,6 +81,16 @@ func main() {
 		raw, status, err := client.GetOrderStatementTransactionsRaw(shop.AccessToken(), shop.ShopCipher(), *checkFinance)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Finance API error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("HTTP %d\n%s\n", status, string(raw))
+		return
+	}
+
+	if *checkUnsettled {
+		raw, status, err := client.GetUnsettledTransactionsRaw(shop.AccessToken(), shop.ShopCipher(), "", 5)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Unsettled API error: %v\n", err)
 			os.Exit(1)
 		}
 		fmt.Printf("HTTP %d\n%s\n", status, string(raw))

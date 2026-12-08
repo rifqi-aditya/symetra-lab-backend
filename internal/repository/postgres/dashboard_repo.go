@@ -98,8 +98,8 @@ func (r *DashboardRepository) GetOverview(ctx context.Context) (*dashboard.Dashb
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN gross_amount ELSE 0 END), 0) AS last_month_revenue,
 			COALESCE(SUM(CASE WHEN status NOT IN ('CANCELLED', 'UNPAID') AND created_at >= ? AND created_at <= ? THEN net_profit ELSE 0 END), 0) AS last_month_profit,
 
-			COALESCE(SUM(CASE WHEN channel = 'SHOPEE' AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
-			COUNT(CASE WHEN channel = 'SHOPEE' AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN 1 END) AS pending_escrow_orders_count
+			COALESCE(SUM(CASE WHEN channel IN ('SHOPEE', 'TOKOPEDIA') AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN net_amount ELSE 0 END), 0) AS pending_escrow_amount,
+			COUNT(CASE WHEN channel IN ('SHOPEE', 'TOKOPEDIA') AND payment_status NOT IN ('PAID', 'REFUNDED', 'CANCELLED') AND status NOT IN ('CANCELLED', 'UNPAID') THEN 1 END) AS pending_escrow_orders_count
 		FROM orders;
 	`
 	if err := r.db.WithContext(ctx).Raw(kpiQuery,

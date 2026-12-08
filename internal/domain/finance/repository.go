@@ -16,10 +16,19 @@ type Repository interface {
 	FindTransactions(ctx context.Context, filter TransactionFilter) ([]*FinanceTransaction, error)
 	DeleteTransaction(ctx context.Context, id uuid.UUID) error
 	GetSummary(ctx context.Context, from, to time.Time) (*FinanceSummary, error)
+	GetProfitLoss(ctx context.Context, from, to *time.Time, channel string) (*ProfitLossReport, error)
 
 	// CashAccount (Pos Kas)
 	ListCashAccounts(ctx context.Context) ([]*CashAccount, error)
+	FindCashAccountIDByCode(ctx context.Context, code string) *uuid.UUID
+	FindWalletIDByCode(ctx context.Context, code string) *uuid.UUID
 	SyncRunningBalances(ctx context.Context) error
+
+	// Wallets & Reimbursements (Dompet & Rekening)
+	GetWalletsOverview(ctx context.Context) (*WalletsOverview, error)
+	WithdrawToBank(ctx context.Context, fromWalletID uuid.UUID, amount float64, txDate time.Time, notes string) (*FinanceTransaction, error)
+	ReconcileWallet(ctx context.Context, walletID uuid.UUID, actualBalance float64, notes string) (*FinanceWallet, error)
+	PayReimbursements(ctx context.Context, transactionIDs []uuid.UUID, purchasedBy string) (int, float64, error)
 
 	// PurchaseOrder
 	CreatePurchaseOrder(ctx context.Context, po *PurchaseOrder) error
