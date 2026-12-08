@@ -70,9 +70,51 @@ func (s *TikTokShop) UpdateTokens(access, refresh string, accessExpires, refresh
 	s.updatedAt = time.Now()
 }
 
+// TikTokOrderItem merepresentasikan satu SKU dalam pesanan Tokopedia/TikTok Shop (sudah diagregasi qty-nya).
+type TikTokOrderItem struct {
+	ProductID   string
+	SkuID       string
+	ProductName string
+	SKU         string
+	Quantity    int
+	UnitPrice   float64
+}
+
+// TikTokOrder merepresentasikan pesanan Tokopedia/TikTok Shop yang siap disimpan ke tabel orders terpadu.
+type TikTokOrder struct {
+	OrderID         string
+	ShopID          string
+	RawStatus       string
+	BuyerUserID     string
+	CustomerName    string
+	BuyerMessage    string
+	CancelReason    string
+	ShippingCarrier string
+	TrackingNumber  string
+	GrossAmount        float64
+	SellerDiscount     float64
+	HasSettlement      bool
+	IsSettled          bool
+	ChannelFee         float64
+	CommissionFee      float64
+	ServiceFee         float64
+	ShippingServiceFee float64
+	OrderProcessingFee float64
+	TransactionFee     float64
+	TaxAmount          float64
+	EscrowAmount       float64
+	CreateTime         time.Time
+	UpdateTime      time.Time
+	PaidAt          *time.Time
+	ShipByDateTime  *time.Time
+	Items           []TikTokOrderItem
+}
+
 type Repository interface {
 	FindShop(ctx context.Context, shopID string) (*TikTokShop, error)
 	FindDefaultShop(ctx context.Context) (*TikTokShop, error)
 	FindAllShops(ctx context.Context) ([]*TikTokShop, error)
 	SaveShop(ctx context.Context, shop *TikTokShop) error
+	SaveOrder(ctx context.Context, o *TikTokOrder) error
+	SyncCashLedger(ctx context.Context) error
 }

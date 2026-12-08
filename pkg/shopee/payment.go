@@ -31,6 +31,8 @@ type ShopeeOrderIncome struct {
 	SellerTransactionFee     float64                  `json:"seller_transaction_fee"`      // Biaya penanganan transaksi (~4%)
 	VoucherFromSeller        float64                  `json:"voucher_from_seller"`         // Potongan voucher ditanggung toko
 	SellerDiscount           float64                  `json:"seller_discount"`             // Diskon langsung dari toko
+	WithholdingTax           float64                  `json:"withholding_tax"`             // Pajak PPh dipungut
+	EscrowTax                float64                  `json:"escrow_tax"`                  // Pajak escrow lainnya
 	NetCommissionFeeInfo     []ShopeeCommissionRule   `json:"net_commission_fee_info"`
 	NetServiceFeeInfo        []ShopeeServiceRule      `json:"net_service_fee_info"`
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -90,4 +91,23 @@ func (h *TikTokHandler) RefreshToken(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to refresh token", err.Error()))
 	}
 	return c.JSON(http.StatusOK, dto.Success(dto.ToTikTokShopResponse(shop)))
+}
+
+func (h *TikTokHandler) SyncOrders(c echo.Context) error {
+	days := 30
+	if dStr := c.QueryParam("days"); dStr != "" {
+		if d, err := strconv.Atoi(dStr); err == nil && d > 0 {
+			days = d
+		}
+	}
+
+	count, err := h.uc.SyncOrders(c.Request().Context(), c.Param("shop_id"), days)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, dto.Fail("Failed to sync Tokopedia orders", err.Error()))
+	}
+	return c.JSON(http.StatusOK, dto.Success(map[string]interface{}{
+		"synced_count": count,
+		"days":         days,
+		"message":      fmt.Sprintf("Berhasil menyinkronkan %d pesanan Tokopedia.", count),
+	}))
 }

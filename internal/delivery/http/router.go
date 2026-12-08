@@ -220,6 +220,8 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 			tiktokGroup := protected.Group("/tokopedia")
 			tiktokGroup.GET("/shops", cfg.TikTokHandler.ListShops)
 			tiktokGroup.POST("/shops/:shop_id/refresh", cfg.TikTokHandler.RefreshToken)
+			tiktokGroup.POST("/shops/:shop_id/sync-orders", cfg.TikTokHandler.SyncOrders)
+			tiktokGroup.POST("/sync-orders", cfg.TikTokHandler.SyncOrders)
 		}
 
 		shopeeGroup := protected.Group("/shopee")

@@ -59,8 +59,8 @@ type OrderItemResponse struct {
 	MachineCost      float64    `json:"machine_cost"`
 	TotalCogs        float64    `json:"total_cogs"`
 	NetProfit        float64    `json:"net_profit"`
-	ChannelItemID    int64      `json:"channel_item_id,omitempty"`
-	ChannelModelID   int64      `json:"channel_model_id,omitempty"`
+	ChannelItemID    string     `json:"channel_item_id,omitempty"`
+	ChannelModelID   string     `json:"channel_model_id,omitempty"`
 	MappingStatus    string     `json:"mapping_status,omitempty"`
 	CreatedAt        time.Time  `json:"created_at"`
 }

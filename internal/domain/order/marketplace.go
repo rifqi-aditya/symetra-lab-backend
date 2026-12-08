@@ -6,8 +6,9 @@ import (
 
 // Supported marketplace channels
 const (
-	ChannelShopee = "SHOPEE"
-	ChannelManual = "MANUAL"
+	ChannelShopee    = "SHOPEE"
+	ChannelTokopedia = "TOKOPEDIA"
+	ChannelManual    = "MANUAL"
 )
 
 // NormalizeMarketplaceStatus translates channel-specific order status strings into the 4 canonical internal statuses:
@@ -26,6 +27,21 @@ func NormalizeMarketplaceStatus(channel, rawStatus string) string {
 		case "COMPLETED", "TO_CONFIRM_RECEIVE":
 			return "COMPLETED"
 		case "CANCELLED", "IN_CANCEL":
+			return "CANCELLED"
+		default:
+			return raw
+		}
+	case ChannelTokopedia, "TIKTOK":
+		switch raw {
+		case "UNPAID":
+			return "PENDING"
+		case "ON_HOLD", "AWAITING_SHIPMENT", "PARTIALLY_SHIPPING", "AWAITING_COLLECTION":
+			return "PROCESSED"
+		case "IN_TRANSIT", "DELIVERED":
+			return "SHIPPED"
+		case "COMPLETED":
+			return "COMPLETED"
+		case "CANCELLED":
 			return "CANCELLED"
 		default:
 			return raw

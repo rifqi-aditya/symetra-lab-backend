@@ -21,9 +21,9 @@ const marketplacePlatformShopee = "SHOPEE"
 
 type shopeeOrderMarketplaceGORM struct {
 	OrderID                  uuid.UUID  `gorm:"column:order_id;primaryKey;type:uuid"`
-	ShopID                   uint64     `gorm:"column:shop_id"`
+	ShopID                   string     `gorm:"column:shop_id"`
 	OrderSN                  string     `gorm:"column:order_sn;uniqueIndex"`
-	BuyerUserID              uint64     `gorm:"column:buyer_user_id"`
+	BuyerUserID              string     `gorm:"column:buyer_user_id"`
 	BuyerUsername            string     `gorm:"column:buyer_username"`
 	MessageToSeller          string     `gorm:"column:message_to_seller"`
 	ShippingCarrier          string     `gorm:"column:shipping_carrier"`
@@ -31,8 +31,10 @@ type shopeeOrderMarketplaceGORM struct {
 	ShipByDateTime           *time.Time `gorm:"column:ship_by_date_time"`
 	CommissionFee            float64    `gorm:"column:commission_fee"`
 	ServiceFee               float64    `gorm:"column:service_fee"`
+	ShippingServiceFee       float64    `gorm:"column:shipping_service_fee"`
 	SellerTransactionFee     float64    `gorm:"column:seller_transaction_fee"`
 	SellerOrderProcessingFee float64    `gorm:"column:seller_order_processing_fee"`
+	TaxAmount                float64    `gorm:"column:tax_amount"`
 	SellerVoucherDiscount    float64    `gorm:"column:seller_voucher_discount"`
 	EscrowAmount             float64    `gorm:"column:escrow_amount"`
 	FinancialStatus          string     `gorm:"column:financial_status"`
@@ -48,8 +50,8 @@ func (shopeeOrderMarketplaceGORM) TableName() string {
 type shopeeUnifiedItemGORM struct {
 	ID               uuid.UUID  `gorm:"column:id;primaryKey;type:uuid"`
 	OrderID          uuid.UUID  `gorm:"column:order_id;type:uuid"`
-	ChannelItemID    uint64     `gorm:"column:channel_item_id"`
-	ChannelModelID   uint64     `gorm:"column:channel_model_id"`
+	ChannelItemID    string     `gorm:"column:channel_item_id"`
+	ChannelModelID   string     `gorm:"column:channel_model_id"`
 	ProductName      string     `gorm:"column:product_name"`
 	SKU              string     `gorm:"column:sku"`
 	MappingStatus    string     `gorm:"column:mapping_status"`
@@ -133,13 +135,15 @@ func mapShopeeUnifiedOrderGORMToDomain(o *shopeeUnifiedOrderGORM) *shopee.Shopee
 	items := make([]shopee.ShopeeOrderItem, len(o.Items))
 	for i, it := range o.Items {
 		var dummyID uint64 = uint64(i + 1)
+		chItemID, _ := strconv.ParseUint(it.ChannelItemID, 10, 64)
+		chModelID, _ := strconv.ParseUint(it.ChannelModelID, 10, 64)
 		items[i] = shopee.ReconstructOrderItem(
 			dummyID,
 			o.OrderNumber,
-			it.ChannelItemID,
+			chItemID,
 			it.ProductName,
 			it.SKU,
-			it.ChannelModelID,
+			chModelID,
 			"",
 			it.SKU,
 			it.Quantity,
@@ -219,8 +223,8 @@ func mapShopeeUnifiedOrderGORMToDomain(o *shopeeUnifiedOrderGORM) *shopee.Shopee
 	var shipByDateTime *time.Time
 	if o.Marketplace != nil {
 		m := o.Marketplace
-		shopID = m.ShopID
-		buyerUserID = m.BuyerUserID
+		shopID, _ = strconv.ParseUint(m.ShopID, 10, 64)
+		buyerUserID, _ = strconv.ParseUint(m.BuyerUserID, 10, 64)
 		msg = m.MessageToSeller
 		carrier = m.ShippingCarrier
 		tracking = m.TrackingNumber
@@ -754,9 +758,11 @@ func (r *ShopeeRepository) SaveOrder(ctx context.Context, o *shopee.ShopeeOrder)
 		// 1. Hitung biaya & siapkan item-item pesanan
 		for _, item := range o.Items() {
 			var existingItem shopeeUnifiedItemGORM
-			existingQ := tx.Where("order_id = ? AND channel_item_id = ?", orderID, item.ItemID())
+			itemIDStr := strconv.FormatUint(item.ItemID(), 10)
+			modelIDStr := strconv.FormatUint(item.ModelID(), 10)
+			existingQ := tx.Where("order_id = ? AND channel_item_id = ?", orderID, itemIDStr)
 			if item.ModelID() > 0 {
-				existingQ = existingQ.Where("channel_model_id = ?", item.ModelID())
+				existingQ = existingQ.Where("channel_model_id = ?", modelIDStr)
 			}
 			_ = existingQ.First(&existingItem).Error
 			itemID := existingItem.ID
@@ -832,9 +838,9 @@ func (r *ShopeeRepository) SaveOrder(ctx context.Context, o *shopee.ShopeeOrder)
 				// Jika belum cocok dengan SKU, cek riwayat penautan manual sebelumnya berdasarkan channel_item_id
 				if productID == nil && item.ItemID() > 0 {
 					var prevItem shopeeUnifiedItemGORM
-					prevQ := tx.Where("channel_item_id = ? AND product_id IS NOT NULL", item.ItemID())
+					prevQ := tx.Where("channel_item_id = ? AND product_id IS NOT NULL", itemIDStr)
 					if item.ModelID() > 0 {
-						prevQ = prevQ.Where("channel_model_id = ?", item.ModelID())
+						prevQ = prevQ.Where("channel_model_id = ?", modelIDStr)
 					}
 					if err := prevQ.Order("updated_at DESC").First(&prevItem).Error; err == nil && prevItem.ProductID != nil {
 						var p productGORM
@@ -887,8 +893,8 @@ func (r *ShopeeRepository) SaveOrder(ctx context.Context, o *shopee.ShopeeOrder)
 			itemsToInsert = append(itemsToInsert, shopeeUnifiedItemGORM{
 				ID:               itemID,
 				OrderID:          orderID,
-				ChannelItemID:    item.ItemID(),
-				ChannelModelID:   item.ModelID(),
+				ChannelItemID:    itemIDStr,
+				ChannelModelID:   modelIDStr,
 				ProductName:      prodTitle,
 				SKU:              skuToUse,
 				MappingStatus:    mappingStatus,
@@ -1011,9 +1017,9 @@ func (r *ShopeeRepository) SaveOrder(ctx context.Context, o *shopee.ShopeeOrder)
 		// 3. Simpan detail tabel anak: order_marketplace_details
 		mDetails := shopeeOrderMarketplaceGORM{
 			OrderID:         orderID,
-			ShopID:          o.ShopID(),
+			ShopID:          strconv.FormatUint(o.ShopID(), 10),
 			OrderSN:         o.OrderSN(),
-			BuyerUserID:     o.BuyerUserID(),
+			BuyerUserID:     strconv.FormatUint(o.BuyerUserID(), 10),
 			BuyerUsername:   o.BuyerUsername(),
 			MessageToSeller: o.MessageToSeller(),
 			ShippingCarrier: o.ShippingCarrier(),
@@ -1079,9 +1085,9 @@ func (r *ShopeeRepository) SaveOrder(ctx context.Context, o *shopee.ShopeeOrder)
 
 func (r *ShopeeRepository) FindHistoricalProductID(ctx context.Context, channelItemID, channelModelID uint64) (*uuid.UUID, error) {
 	var prevItem shopeeUnifiedItemGORM
-	prevQ := r.db.WithContext(ctx).Where("channel_item_id = ? AND product_id IS NOT NULL", channelItemID)
+	prevQ := r.db.WithContext(ctx).Where("channel_item_id = ? AND product_id IS NOT NULL", strconv.FormatUint(channelItemID, 10))
 	if channelModelID > 0 {
-		prevQ = prevQ.Where("channel_model_id = ?", channelModelID)
+		prevQ = prevQ.Where("channel_model_id = ?", strconv.FormatUint(channelModelID, 10))
 	}
 	if err := prevQ.Order("updated_at DESC").First(&prevItem).Error; err != nil {
 		return nil, err
@@ -1112,9 +1118,9 @@ func (r *ShopeeRepository) LinkSKU(ctx context.Context, itemID, modelID uint64, 
 		}
 
 		// 2. Ambil semua baris order_items yang channel_item_id / channel_model_id nya cocok
-		itemQuery := tx.Model(&shopeeUnifiedItemGORM{}).Where("channel_item_id = ?", itemID)
+		itemQuery := tx.Model(&shopeeUnifiedItemGORM{}).Where("channel_item_id = ?", strconv.FormatUint(itemID, 10))
 		if modelID > 0 {
-			itemQuery = itemQuery.Where("channel_model_id = ?", modelID)
+			itemQuery = itemQuery.Where("channel_model_id = ?", strconv.FormatUint(modelID, 10))
 		}
 
 		var items []shopeeUnifiedItemGORM

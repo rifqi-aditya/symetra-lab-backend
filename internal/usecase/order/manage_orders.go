@@ -183,7 +183,7 @@ func (uc *CreateOrderUseCase) Execute(ctx context.Context, userID uuid.UUID, inp
 				depreciationCost,
 				totalCogs,
 				netProfit,
-				0, 0,
+				"", "",
 				mapStatus,
 				time.Now(),
 			)

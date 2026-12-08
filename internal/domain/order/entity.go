@@ -70,8 +70,8 @@ type OrderItem struct {
 	depreciationCost float64
 	totalCogs        float64
 	netProfit        float64
-	channelItemID    int64
-	channelModelID   int64
+	channelItemID    string
+	channelModelID   string
 	mappingStatus    string
 	createdAt        time.Time
 }
@@ -313,7 +313,7 @@ func ReconstructOrderItemFull(
 	quantity int,
 	sellingPrice, hpp, weightGrams, printTimeHours float64,
 	filamentCost, componentCost, packagingCost, energyCost, maintenanceCost, depreciationCost, totalCogs, netProfit float64,
-	channelItemID, channelModelID int64,
+	channelItemID, channelModelID string,
 	mappingStatus string,
 	createdAt time.Time,
 ) OrderItem {
@@ -452,7 +452,7 @@ func (item *OrderItem) MachineCost() float64 {
 }
 func (item *OrderItem) TotalCogs() float64          { return item.totalCogs }
 func (item *OrderItem) NetProfit() float64          { return item.netProfit }
-func (item *OrderItem) ChannelItemID() int64        { return item.channelItemID }
-func (item *OrderItem) ChannelModelID() int64       { return item.channelModelID }
+func (item *OrderItem) ChannelItemID() string       { return item.channelItemID }
+func (item *OrderItem) ChannelModelID() string      { return item.channelModelID }
 func (item *OrderItem) MappingStatus() string       { return item.mappingStatus }
 func (item *OrderItem) CreatedAt() time.Time        { return item.createdAt }

@@ -140,3 +140,172 @@ func (uc *TikTokUseCases) GetValidShop(ctx context.Context, shopID string) (*tik
 	}
 	return shop, nil
 }
+
+// SyncOrders mengambil pesanan Tokopedia/TikTok Shop dalam N hari terakhir (default 30 hari)
+// beserta rincian Finance API v202501 dan menyimpannya ke tabel orders terpadu + buku besar 8 pos kas.
+func (uc *TikTokUseCases) SyncOrders(ctx context.Context, shopID string, days int) (int, error) {
+	return uc.SyncOrdersWithSKUMap(ctx, shopID, days, nil)
+}
+
+// SyncOrdersWithSKUMap sama dengan SyncOrders, dengan dukungan fallback pemetaan product_id -> sku
+// untuk pesanan historis yang belum memiliki seller_sku.
+func (uc *TikTokUseCases) SyncOrdersWithSKUMap(ctx context.Context, shopID string, days int, productSKUMap map[string]string) (int, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+
+	shop, err := uc.GetValidShop(ctx, shopID)
+	if err != nil {
+		return 0, err
+	}
+	client, err := uc.getClient(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	now := time.Now()
+	from := now.AddDate(0, 0, -days)
+
+	rawOrders, err := client.SearchOrders(shop.AccessToken(), shop.ShopCipher(), from, now)
+	if err != nil {
+		return 0, err
+	}
+
+	synced := 0
+	for _, ro := range rawOrders {
+		mapped := mapRawTikTokOrder(shop.ShopID(), ro, productSKUMap)
+
+		// Tarik rincian settlement & potongan biaya 1-per-1 (Finance API v202501) untuk order aktif/selesai
+		// Dilengkapi jeda ringan & retry untuk menghindari rate-limit TikTok saat sync massal.
+		if ro.Status != "CANCELLED" && ro.Status != "UNPAID" {
+			var st *pkgTikTok.OrderSettlement
+			var stErr error
+			for attempt := 0; attempt < 3; attempt++ {
+				if attempt > 0 {
+					time.Sleep(time.Duration(attempt*400) * time.Millisecond)
+				} else {
+					time.Sleep(150 * time.Millisecond)
+				}
+				st, stErr = client.GetOrderSettlement(shop.AccessToken(), shop.ShopCipher(), ro.ID)
+				if stErr == nil {
+					break
+				}
+			}
+			if stErr == nil && st != nil {
+				mapped.HasSettlement = true
+				mapped.IsSettled = st.IsSettled
+				if st.RevenueAmount > 0 {
+					mapped.GrossAmount = st.RevenueAmount
+				}
+				mapped.ChannelFee = st.TotalChannelFee
+				mapped.CommissionFee = st.CommissionFee
+				mapped.ServiceFee = st.ServiceFee
+				mapped.ShippingServiceFee = st.ShippingServiceFee
+				mapped.OrderProcessingFee = st.OrderProcessingFee
+				mapped.TransactionFee = st.TransactionFee
+				mapped.TaxAmount = st.TaxAmount
+				if st.SellerDiscount > 0 {
+					mapped.SellerDiscount = st.SellerDiscount
+				}
+				mapped.EscrowAmount = st.SettlementAmount
+			}
+		}
+
+		if err := uc.repo.SaveOrder(ctx, mapped); err != nil {
+			return synced, err
+		}
+		synced++
+	}
+
+	if synced > 0 {
+		_ = uc.repo.SyncCashLedger(ctx)
+	}
+	return synced, nil
+}
+
+func mapRawTikTokOrder(shopID string, ro pkgTikTok.Order, productSKUMap map[string]string) *tiktok.TikTokOrder {
+	createAt := time.Now()
+	if ro.CreateTime > 0 {
+		createAt = time.Unix(ro.CreateTime, 0)
+	}
+	updateAt := createAt
+	if ro.UpdateTime > 0 {
+		updateAt = time.Unix(ro.UpdateTime, 0)
+	}
+	var paidAt *time.Time
+	if ro.PaidTime > 0 {
+		t := time.Unix(ro.PaidTime, 0)
+		paidAt = &t
+	}
+	var shipBy *time.Time
+	if ro.RTSSLATime > 0 {
+		t := time.Unix(ro.RTSSLATime, 0)
+		shipBy = &t
+	}
+
+	customerName := "Tokopedia Buyer"
+	if ro.RecipientAddress != nil && ro.RecipientAddress.Name != "" {
+		customerName = ro.RecipientAddress.Name
+	}
+
+	// Agregasi line_items TikTok yang berulang untuk SKU yang sama menjadi quantity > 1.
+	itemIndex := make(map[string]int)
+	items := make([]tiktok.TikTokOrderItem, 0, len(ro.LineItems))
+	for _, li := range ro.LineItems {
+		sku := li.SellerSKU
+		if sku == "" && productSKUMap != nil {
+			if fallbackSKU, ok := productSKUMap[li.ProductID]; ok {
+				sku = fallbackSKU
+			}
+		}
+		key := li.ProductID + "|" + li.SkuID + "|" + sku
+		price := pkgTikTok.ParseAmount(li.SalePrice)
+		if price <= 0 {
+			price = pkgTikTok.ParseAmount(li.OriginalPrice)
+		}
+		if idx, ok := itemIndex[key]; ok {
+			items[idx].Quantity++
+			continue
+		}
+		name := li.ProductName
+		if li.SkuName != "" && li.SkuName != "Default" {
+			name = name + " (" + li.SkuName + ")"
+		}
+		itemIndex[key] = len(items)
+		items = append(items, tiktok.TikTokOrderItem{
+			ProductID:   li.ProductID,
+			SkuID:       li.SkuID,
+			ProductName: name,
+			SKU:         sku,
+			Quantity:    1,
+			UnitPrice:   price,
+		})
+	}
+
+	gross := pkgTikTok.ParseAmount(ro.Payment.SubTotal)
+	if gross <= 0 {
+		gross = pkgTikTok.ParseAmount(ro.Payment.OriginalTotalProductPrice)
+	}
+	if gross <= 0 {
+		gross = pkgTikTok.ParseAmount(ro.Payment.TotalAmount)
+	}
+
+	return &tiktok.TikTokOrder{
+		OrderID:         ro.ID,
+		ShopID:          shopID,
+		RawStatus:       ro.Status,
+		BuyerUserID:     ro.UserID,
+		CustomerName:    customerName,
+		BuyerMessage:    ro.BuyerMessage,
+		CancelReason:    ro.CancelReason,
+		ShippingCarrier: ro.ShippingProvider,
+		TrackingNumber:  ro.TrackingNumber,
+		GrossAmount:     gross,
+		SellerDiscount:  pkgTikTok.ParseAmount(ro.Payment.SellerDiscount),
+		CreateTime:      createAt,
+		UpdateTime:      updateAt,
+		PaidAt:          paidAt,
+		ShipByDateTime:  shipBy,
+		Items:           items,
+	}
+}

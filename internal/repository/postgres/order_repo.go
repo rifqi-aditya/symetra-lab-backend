@@ -90,8 +90,8 @@ type orderItemGORM struct {
 	EnergyCost       float64      `gorm:"column:energy_cost"`
 	MaintenanceCost  float64      `gorm:"column:maintenance_cost"`
 	DepreciationCost float64      `gorm:"column:depreciation_cost"`
-	ChannelItemID    int64        `gorm:"column:channel_item_id"`
-	ChannelModelID   int64        `gorm:"column:channel_model_id"`
+	ChannelItemID    string       `gorm:"column:channel_item_id"`
+	ChannelModelID   string       `gorm:"column:channel_model_id"`
 	MappingStatus    string       `gorm:"column:mapping_status"`
 	CreatedAt        time.Time    `gorm:"column:created_at"`
 	UpdatedAt        time.Time    `gorm:"column:updated_at"`
