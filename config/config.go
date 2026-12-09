@@ -27,6 +27,7 @@ type Config struct {
 	FrontendURL          string
 	AllowedOrigins       []string
 	EncryptionKey        string
+	CronSecret           string
 }
 
 func Load() *Config {
@@ -79,6 +80,7 @@ func Load() *Config {
 		FrontendURL:          getEnv("FRONTEND_URL", "http://localhost:5173"),
 		AllowedOrigins:       parseOrigins(getEnv("ALLOWED_ORIGINS", "")),
 		EncryptionKey:        getEnv("ENCRYPTION_KEY", "symetra-lab-default-encryption-secret-key-32"),
+		CronSecret:           getEnv("CRON_SECRET", ""),
 	}
 }
 

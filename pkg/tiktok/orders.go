@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -136,6 +137,60 @@ func (c *Client) SearchOrders(accessToken, shopCipher string, from, to time.Time
 			break
 		}
 		pageToken = env.Data.NextPageToken
+	}
+
+	return all, nil
+}
+
+// GetOrdersByIDs mengambil detail 1..50 pesanan sekaligus berdasarkan order_id
+// melalui GET /order/202309/orders?ids=... (jauh lebih cepat untuk webhook real-time & cron pending).
+func (c *Client) GetOrdersByIDs(accessToken, shopCipher string, orderIDs []string) ([]Order, error) {
+	const path = "/order/202309/orders"
+	if len(orderIDs) == 0 {
+		return nil, nil
+	}
+
+	var all []Order
+	const batchSize = 50
+	for start := 0; start < len(orderIDs); start += batchSize {
+		end := start + batchSize
+		if end > len(orderIDs) {
+			end = len(orderIDs)
+		}
+		batch := orderIDs[start:end]
+
+		q := url.Values{}
+		q.Set("app_key", c.AppKey)
+		q.Set("timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+		q.Set("shop_cipher", shopCipher)
+		q.Set("ids", strings.Join(batch, ","))
+		q.Set("sign", GenerateSign(path, q, nil, c.AppSecret))
+
+		req, err := http.NewRequest(http.MethodGet, c.OpenAPIBaseURL+path+"?"+q.Encode(), nil)
+		if err != nil {
+			return nil, fmt.Errorf("gagal membuat request detail order TikTok: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-tts-access-token", accessToken)
+
+		resp, err := c.HTTPClient.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("gagal request detail order TikTok: %w", sanitizeErr(err))
+		}
+		raw, readErr := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("gagal membaca response detail order TikTok: %w", readErr)
+		}
+
+		var env orderSearchEnvelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, fmt.Errorf("gagal parse JSON detail order TikTok (HTTP %d): %w", resp.StatusCode, err)
+		}
+		if env.Code != 0 {
+			return nil, fmt.Errorf("error detail order TikTok [%d]: %s (request_id: %s)", env.Code, env.Message, env.RequestID)
+		}
+		all = append(all, env.Data.Orders...)
 	}
 
 	return all, nil

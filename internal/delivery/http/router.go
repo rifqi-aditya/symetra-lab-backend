@@ -93,9 +93,13 @@ func SetupRouter(e *echo.Echo, cfg RouterConfig) {
 			api.POST("/shopee/webhook", cfg.ShopeeHandler.HandlePushWebhook)
 		}
 
-	// Public TikTok Shop / Tokopedia OAuth callback (Redirect URL di Partner Center)
+	// Public TikTok Shop / Tokopedia OAuth callback, Webhook & Settlement Cron
 	if cfg.TikTokHandler != nil {
 		api.GET("/tokopedia/callback", cfg.TikTokHandler.HandleCallback)
+		api.GET("/tokopedia/webhook", cfg.TikTokHandler.HandlePushWebhook)
+		api.POST("/tokopedia/webhook", cfg.TikTokHandler.HandlePushWebhook)
+		api.GET("/tokopedia/cron-sync", cfg.TikTokHandler.HandleCronSync)
+		api.POST("/tokopedia/cron-sync", cfg.TikTokHandler.HandleCronSync)
 	}
 
 	// Public Auth routes

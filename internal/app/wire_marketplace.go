@@ -80,7 +80,7 @@ func wireMarketplaceModule(
 	shopeeHandler.WithCredUseCase(credUC)
 
 	tiktokUseCases := tiktokUC.NewTikTokUseCases(postgresRepo.NewTikTokRepository(db), credUC)
-	tiktokHandler := handler.NewTikTokHandler(cfg, tiktokUseCases)
+	tiktokHandler := handler.NewTikTokHandler(cfg, tiktokUseCases, credUC)
 
 	return &MarketplaceModule{
 		ShopeeHandler:          shopeeHandler,

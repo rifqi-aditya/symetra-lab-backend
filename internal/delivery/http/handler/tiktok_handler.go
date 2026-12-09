@@ -1,7 +1,11 @@
 package handler
 
 import (
+	"crypto/subtle"
+	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,16 +15,19 @@ import (
 
 	"symetra-lab-backend-v2/config"
 	"symetra-lab-backend-v2/internal/delivery/http/dto"
+	credUC "symetra-lab-backend-v2/internal/usecase/marketplacecred"
 	tiktokUC "symetra-lab-backend-v2/internal/usecase/tiktok"
+	pkgTikTok "symetra-lab-backend-v2/pkg/tiktok"
 )
 
 type TikTokHandler struct {
-	cfg *config.Config
-	uc  *tiktokUC.TikTokUseCases
+	cfg    *config.Config
+	uc     *tiktokUC.TikTokUseCases
+	credUC *credUC.UseCase
 }
 
-func NewTikTokHandler(cfg *config.Config, uc *tiktokUC.TikTokUseCases) *TikTokHandler {
-	return &TikTokHandler{cfg: cfg, uc: uc}
+func NewTikTokHandler(cfg *config.Config, uc *tiktokUC.TikTokUseCases, cUC *credUC.UseCase) *TikTokHandler {
+	return &TikTokHandler{cfg: cfg, uc: uc, credUC: cUC}
 }
 
 // HandleCallback adalah Redirect URL OAuth TikTok Shop (publik, tanpa JWT).
@@ -110,4 +117,137 @@ func (h *TikTokHandler) SyncOrders(c echo.Context) error {
 		"days":         days,
 		"message":      fmt.Sprintf("Berhasil menyinkronkan %d pesanan Tokopedia.", count),
 	}))
+}
+
+// HandlePushWebhook menerima notifikasi push HTTP GET/POST dari TikTok Shop / Tokopedia Partner Center.
+// Mendukung event ORDER_STATUS_CHANGE (type=1), CANCELLATION_STATUS_CHANGE (type=11), dan RETURN_STATUS_CHANGE (type=12).
+func (h *TikTokHandler) HandlePushWebhook(c echo.Context) error {
+	req := c.Request()
+
+	// 1. Dukung HTTP GET untuk healthcheck / liveness test
+	if req.Method == http.MethodGet {
+		return c.JSON(http.StatusOK, map[string]string{
+			"status":  "success",
+			"message": "Tokopedia / TikTok Shop webhook endpoint is active",
+		})
+	}
+
+	rawBody, err := io.ReadAll(req.Body)
+	if err != nil {
+		log.Printf("[TikTok Webhook] Error reading body: %v", err)
+		return c.JSON(http.StatusOK, map[string]string{"status": "error_reading_body"})
+	}
+
+	// Handshake / ping body kosong
+	if len(rawBody) == 0 {
+		return c.JSON(http.StatusOK, map[string]string{
+			"status":  "success",
+			"message": "Endpoint handshake verified",
+		})
+	}
+
+	// 2. Verifikasi Signature HMAC-SHA256 (Authorization header = HMAC-SHA256(app_key + raw_body, app_secret))
+	authHeader := req.Header.Get("Authorization")
+	if authHeader == "" {
+		authHeader = req.Header.Get("X-Tts-Signature")
+	}
+
+	var candidates []credUC.TikTokWebhookCredential
+	if h.credUC != nil {
+		candidates = h.credUC.GetTikTokWebhookCredentials(req.Context())
+	} else if h.cfg != nil && h.cfg.TikTokAppKey != "" && h.cfg.TikTokAppSecret != "" {
+		candidates = []credUC.TikTokWebhookCredential{
+			{AppKey: h.cfg.TikTokAppKey, AppSecret: h.cfg.TikTokAppSecret},
+		}
+	}
+
+	if len(candidates) > 0 {
+		if authHeader == "" {
+			log.Printf("[TikTok Webhook] REJECTED: Missing signature header")
+			return c.JSON(http.StatusUnauthorized, map[string]string{
+				"status":  "unauthorized",
+				"message": "Missing webhook signature header",
+			})
+		}
+
+		valid := false
+		for _, cred := range candidates {
+			if pkgTikTok.VerifyWebhookSignature(cred.AppKey, cred.AppSecret, authHeader, rawBody) {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			log.Printf("[TikTok Webhook] REJECTED: Invalid signature (tested %d credential pairs)", len(candidates))
+			return c.JSON(http.StatusUnauthorized, map[string]string{
+				"status":  "unauthorized",
+				"message": "Invalid webhook signature",
+			})
+		}
+	} else {
+		log.Printf("[TikTok Webhook] WARNING: No TikTok app_key/app_secret configured in DB or ENV")
+	}
+
+	// 3. Parse payload
+	var push pkgTikTok.WebhookPushPayload
+	if err := json.Unmarshal(rawBody, &push); err != nil {
+		log.Printf("[TikTok Webhook] Non-standard payload or test ping: %v", err)
+		return c.JSON(http.StatusOK, map[string]string{"status": "received"})
+	}
+
+	orderData := push.ExtractOrderData()
+	log.Printf("[TikTok Webhook] Received type=%d, notif_id=%s, shop_id=%s, order_id=%s, status=%s",
+		push.Type, push.TTSNotificationID, push.ShopID, orderData.OrderID, orderData.OrderStatus)
+
+	if (push.IsOrderRelatedEvent() || orderData.OrderID != "") && orderData.OrderID != "" && h.uc != nil {
+		updated, err := h.uc.HandleWebhookOrderEvent(req.Context(), push.ShopID, orderData.OrderID)
+		if err != nil {
+			log.Printf("[TikTok Webhook] Error syncing order %s: %v", orderData.OrderID, err)
+			// Tetap balas 200 OK agar TikTok tidak melakukan retry storm 72 jam
+			return c.JSON(http.StatusOK, map[string]interface{}{
+				"status":   "error_processing",
+				"order_id": orderData.OrderID,
+				"message":  err.Error(),
+			})
+		}
+		if updated == nil {
+			return c.JSON(http.StatusOK, map[string]interface{}{
+				"status":   "ignored",
+				"order_id": orderData.OrderID,
+			})
+		}
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"status":   "success",
+			"type":     push.Type,
+			"order_id": orderData.OrderID,
+		})
+	}
+
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"status": "ignored",
+		"type":   push.Type,
+	})
+}
+
+// HandleCronSync menjalankan auto-sync cepat (1-3 detik) untuk mengecek pencairan dana (settlement)
+// pesanan Tokopedia yang masih UNPAID + pesanan 3 hari terakhir.
+// Diamankan dengan Authorization: Bearer <CRON_SECRET> jika CRON_SECRET diset di ENV.
+func (h *TikTokHandler) HandleCronSync(c echo.Context) error {
+	if h.cfg != nil && h.cfg.CronSecret != "" {
+		expected := "Bearer " + h.cfg.CronSecret
+		provided := c.Request().Header.Get("Authorization")
+		if len(provided) != len(expected) || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
+			return c.JSON(http.StatusUnauthorized, dto.Fail("Unauthorized", "Invalid cron secret"))
+		}
+	}
+
+	if h.uc == nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Service unavailable", "TikTok usecase not initialized"))
+	}
+
+	res, err := h.uc.SyncPendingSettlements(c.Request().Context(), c.QueryParam("shop_id"))
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, dto.Fail("Cron sync failed", err.Error()))
+	}
+	return c.JSON(http.StatusOK, dto.Success(res))
 }

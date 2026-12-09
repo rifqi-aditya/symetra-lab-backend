@@ -433,6 +433,23 @@ func (r *TikTokRepository) SaveOrder(ctx context.Context, o *tiktok.TikTokOrder)
 	})
 }
 
+func (r *TikTokRepository) FindUnsettledOrderNumbers(ctx context.Context, limit int) ([]string, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	var orderNumbers []string
+	err := r.db.WithContext(ctx).
+		Table("orders").
+		Where("channel = ? AND payment_status != 'PAID' AND status != 'CANCELLED'", marketplacePlatformTokopedia).
+		Order("created_at DESC").
+		Limit(limit).
+		Pluck("order_number", &orderNumbers).Error
+	if err != nil {
+		return nil, err
+	}
+	return orderNumbers, nil
+}
+
 func (r *TikTokRepository) SyncCashLedger(ctx context.Context) error {
 	return SyncCashAccountLedger(ctx, r.db)
 }

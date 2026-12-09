@@ -231,6 +231,171 @@ func (uc *TikTokUseCases) SyncOrdersWithSKUMap(ctx context.Context, shopID strin
 	return synced, nil
 }
 
+// HandleWebhookOrderEvent memproses 1 order dari webhook TikTok Shop secara cepat (< 1 detik):
+// tarik detail 1 order via GET /order/202309/orders?ids=... + cek settlement Finance API v202501,
+// simpan ke DB, lalu sinkronisasi 8 pos kas & Dompet Tokopedia.
+func (uc *TikTokUseCases) HandleWebhookOrderEvent(ctx context.Context, shopID, orderID string) (*tiktok.TikTokOrder, error) {
+	if orderID == "" {
+		return nil, errors.New("order_id kosong pada payload webhook")
+	}
+
+	shop, err := uc.GetValidShop(ctx, shopID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := uc.getClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	rawOrders, err := client.GetOrdersByIDs(shop.AccessToken(), shop.ShopCipher(), []string{orderID})
+	if err != nil {
+		return nil, err
+	}
+	if len(rawOrders) == 0 {
+		return nil, nil
+	}
+
+	ro := rawOrders[0]
+	mapped := mapRawTikTokOrder(shop.ShopID(), ro, nil)
+	if ro.Status != "CANCELLED" && ro.Status != "UNPAID" {
+		st, stErr := client.GetOrderSettlement(shop.AccessToken(), shop.ShopCipher(), ro.ID)
+		if stErr != nil || st == nil || !st.IsSettled {
+			if unsettledMap, uErr := client.GetUnsettledTransactions(shop.AccessToken(), shop.ShopCipher()); uErr == nil && unsettledMap != nil {
+				if est, ok := unsettledMap[ro.ID]; ok {
+					st = est
+					stErr = nil
+				}
+			}
+		}
+		if stErr == nil && st != nil {
+			applySettlementToOrder(mapped, st)
+		}
+	}
+
+	if err := uc.repo.SaveOrder(ctx, mapped); err != nil {
+		return nil, err
+	}
+	_ = uc.repo.SyncCashLedger(ctx)
+	return mapped, nil
+}
+
+// PendingSyncResult merangkum hasil auto-sync settlement berkala (cron).
+type PendingSyncResult struct {
+	CheckedOrders int `json:"checked_orders"`
+	SyncedOrders  int `json:"synced_orders"`
+	SettledCount  int `json:"settled_count"`
+}
+
+// SyncPendingSettlements dirancang khusus untuk Cron Serverless (1–3 detik):
+// 1. Mengambil order Tokopedia di DB yang dananya belum cair (payment_status != 'PAID' & belum batal).
+// 2. Menggabungkan dengan order baru/update 3 hari terakhir sebagai jaring pengaman jika ada webhook terlewat.
+// 3. Batch-fetch detail terbaru via GetOrdersByIDs + cek Finance API v202501, lalu sinkronkan Dompet & 8 Pos Kas.
+func (uc *TikTokUseCases) SyncPendingSettlements(ctx context.Context, shopID string) (*PendingSyncResult, error) {
+	shop, err := uc.GetValidShop(ctx, shopID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := uc.getClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	idSet := make(map[string]bool)
+	var orderedIDs []string
+	addID := func(id string) {
+		if id != "" && !idSet[id] {
+			idSet[id] = true
+			orderedIDs = append(orderedIDs, id)
+		}
+	}
+
+	// 1. Order aktif di DB yang belum PAID (maks 50)
+	if pendingIDs, err := uc.repo.FindUnsettledOrderNumbers(ctx, 50); err == nil {
+		for _, id := range pendingIDs {
+			addID(id)
+		}
+	}
+
+	// 2. Jaring pengaman: order 3 hari terakhir (mengantisipasi webhook terlewat)
+	now := time.Now()
+	recentOrders, _ := client.SearchOrders(shop.AccessToken(), shop.ShopCipher(), now.AddDate(0, 0, -3), now)
+	recentMap := make(map[string]pkgTikTok.Order, len(recentOrders))
+	for _, ro := range recentOrders {
+		recentMap[ro.ID] = ro
+		addID(ro.ID)
+	}
+
+	// 3. Batch-fetch detail untuk pendingIDs yang belum ada di recentMap
+	var missingIDs []string
+	for _, id := range orderedIDs {
+		if _, exists := recentMap[id]; !exists {
+			missingIDs = append(missingIDs, id)
+		}
+	}
+	if len(missingIDs) > 0 {
+		if fetched, err := client.GetOrdersByIDs(shop.AccessToken(), shop.ShopCipher(), missingIDs); err == nil {
+			for _, ro := range fetched {
+				recentMap[ro.ID] = ro
+			}
+		}
+	}
+
+	unsettledMap, _ := client.GetUnsettledTransactions(shop.AccessToken(), shop.ShopCipher())
+
+	res := &PendingSyncResult{CheckedOrders: len(orderedIDs)}
+	for _, id := range orderedIDs {
+		ro, ok := recentMap[id]
+		if !ok {
+			continue
+		}
+		mapped := mapRawTikTokOrder(shop.ShopID(), ro, nil)
+		if ro.Status != "CANCELLED" && ro.Status != "UNPAID" {
+			st, stErr := client.GetOrderSettlement(shop.AccessToken(), shop.ShopCipher(), ro.ID)
+			if (stErr != nil || st == nil || !st.IsSettled) && unsettledMap != nil {
+				if est, ok := unsettledMap[ro.ID]; ok {
+					st = est
+					stErr = nil
+				}
+			}
+			if stErr == nil && st != nil {
+				applySettlementToOrder(mapped, st)
+				if st.IsSettled {
+					res.SettledCount++
+				}
+			}
+		}
+		if err := uc.repo.SaveOrder(ctx, mapped); err != nil {
+			return res, err
+		}
+		res.SyncedOrders++
+	}
+
+	if res.SyncedOrders > 0 {
+		_ = uc.repo.SyncCashLedger(ctx)
+	}
+	return res, nil
+}
+
+func applySettlementToOrder(mapped *tiktok.TikTokOrder, st *pkgTikTok.OrderSettlement) {
+	mapped.HasSettlement = true
+	mapped.IsSettled = st.IsSettled
+	if st.RevenueAmount > 0 {
+		mapped.GrossAmount = st.RevenueAmount
+	}
+	mapped.ChannelFee = st.TotalChannelFee
+	mapped.CommissionFee = st.CommissionFee
+	mapped.ServiceFee = st.ServiceFee
+	mapped.ShippingServiceFee = st.ShippingServiceFee
+	mapped.OrderProcessingFee = st.OrderProcessingFee
+	mapped.TransactionFee = st.TransactionFee
+	mapped.TaxAmount = st.TaxAmount
+	if st.SellerDiscount > 0 {
+		mapped.SellerDiscount = st.SellerDiscount
+	}
+	mapped.EscrowAmount = st.SettlementAmount
+}
+
 func mapRawTikTokOrder(shopID string, ro pkgTikTok.Order, productSKUMap map[string]string) *tiktok.TikTokOrder {
 	createAt := time.Now()
 	if ro.CreateTime > 0 {

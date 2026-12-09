@@ -116,5 +116,6 @@ type Repository interface {
 	FindAllShops(ctx context.Context) ([]*TikTokShop, error)
 	SaveShop(ctx context.Context, shop *TikTokShop) error
 	SaveOrder(ctx context.Context, o *TikTokOrder) error
+	FindUnsettledOrderNumbers(ctx context.Context, limit int) ([]string, error)
 	SyncCashLedger(ctx context.Context) error
 }

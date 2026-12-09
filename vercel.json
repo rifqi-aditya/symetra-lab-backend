@@ -1,4 +1,10 @@
 {
   "version": 2,
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "crons": [
+    {
+      "path": "/api/v1/tokopedia/cron-sync",
+      "schedule": "0 17 * * *"
+    }
+  ]
 }

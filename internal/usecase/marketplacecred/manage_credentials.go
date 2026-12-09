@@ -144,6 +144,43 @@ func (uc *UseCase) GetTikTokClient(ctx context.Context) (*pkgTikTok.Client, erro
 	return nil, errors.New("kredensial TikTok Shop (app key/secret) belum dikonfigurasi")
 }
 
+// TikTokWebhookCredential menampung pasangan AppKey & AppSecret untuk verifikasi HMAC webhook.
+type TikTokWebhookCredential struct {
+	AppKey    string
+	AppSecret string
+}
+
+// GetTikTokWebhookCredentials mengumpulkan seluruh pasangan kandidat (AppKey, AppSecret)
+// dari DB (TIKTOK / TOKOPEDIA) dan ENV agar verifikasi signature webhook selalu tahan rotasi kredensial.
+func (uc *UseCase) GetTikTokWebhookCredentials(ctx context.Context) []TikTokWebhookCredential {
+	var list []TikTokWebhookCredential
+	seen := make(map[string]bool)
+	add := func(k, s string) {
+		if k == "" || s == "" {
+			return
+		}
+		key := k + "|" + s
+		if !seen[key] {
+			seen[key] = true
+			list = append(list, TikTokWebhookCredential{AppKey: k, AppSecret: s})
+		}
+	}
+
+	for _, p := range []domainCred.Platform{domainCred.PlatformTikTok, domainCred.PlatformTokopedia} {
+		cred, err := uc.repo.FindByPlatform(ctx, p)
+		if err == nil && cred != nil {
+			if cred.PushKey() != "" {
+				add(cred.PartnerID(), cred.PushKey())
+			}
+			add(cred.PartnerID(), cred.PartnerKey())
+		}
+	}
+	if uc.cfg != nil {
+		add(uc.cfg.TikTokAppKey, uc.cfg.TikTokAppSecret)
+	}
+	return list
+}
+
 // GetShopeePushKey mengembalikan PushKey aktif (atau fallback ke PartnerKey) dari database
 func (uc *UseCase) GetShopeePushKey(ctx context.Context) string {
 	cred, err := uc.repo.FindByPlatform(ctx, domainCred.PlatformShopee)
