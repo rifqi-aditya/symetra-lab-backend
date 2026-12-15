@@ -36,7 +36,7 @@ type financeTransactionGORM struct {
 	CashAccountID   *uuid.UUID `gorm:"column:cash_account_id;type:uuid"`
 	WalletID        *uuid.UUID `gorm:"column:wallet_id;type:uuid"`
 	ToWalletID      *uuid.UUID `gorm:"column:to_wallet_id;type:uuid"`
-	IsReimbursed    bool       `gorm:"column:is_reimbursed;default:true"`
+	IsReimbursed    bool       `gorm:"column:is_reimbursed"`
 	ReimbursedAt    *time.Time `gorm:"column:reimbursed_at"`
 	Amount          float64    `gorm:"column:amount"`
 	Quantity        float64    `gorm:"column:quantity;default:1"`
@@ -299,6 +299,10 @@ func (r *FinanceRepository) CreateTransactionIfNotExists(ctx context.Context, t 
 		Type:            string(t.Type()),
 		Category:        string(t.Category()),
 		CashAccountID:   t.CashAccountID(),
+		WalletID:        t.WalletID(),
+		ToWalletID:      t.ToWalletID(),
+		IsReimbursed:    t.IsReimbursed(),
+		ReimbursedAt:    t.ReimbursedAt(),
 		Amount:          t.Amount(),
 		Quantity:        qty,
 		Description:     t.Description(),
